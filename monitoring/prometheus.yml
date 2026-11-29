@@ -4,8 +4,12 @@ global:
 scrape_configs:
   - job_name: 'auth-service'
     static_configs:
-      - targets: ['auth-service:5000']
+      - targets: ['app_auth:5000']
 
   - job_name: 'data-service'
     static_configs:
-      - targets: ['data-service:5001']
+      - targets: ['app_data:5001']
+
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
