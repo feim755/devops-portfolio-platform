@@ -2,62 +2,100 @@ services:
   app_auth:
     build: ./app_auth
     container_name: auth-service
-    restart: always
-    ports:
-      - "5002:5000"
+    restart: unless-stopped
+    expose:
+      - "5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     networks:
       - app-network
 
   app_data:
     build: ./app_data
     container_name: data-service
-    restart: always
-    ports:
-      - "5001:5001"
+    restart: unless-stopped
+    expose:
+      - "5001"
     environment:
-      - DB_HOST=postgres-db
-      - DB_USER=devops_user
-      - DB_PASSWORD=secretpassword
+      DB_HOST: postgres-db
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on:
-      - postgres-db
+      postgres-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     networks:
       - app-network
 
   postgres-db:
     image: postgres:15-alpine
     container_name: postgres-db
-    restart: always
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: devops_user
-      POSTGRES_PASSWORD: secretpassword
-      POSTGRES_DB: devops_db
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     networks:
       - app-network
 
   nginx-gateway:
     image: nginx:alpine
     container_name: nginx-gateway
-    restart: always
+    restart: unless-stopped
     ports:
       - "80:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
-      - app_auth
-      - app_data
+      app_auth:
+        condition: service_healthy
+      app_data:
+        condition: service_healthy
     networks:
       - app-network
 
   prometheus:
     image: prom/prometheus:v2.45.0
     container_name: prometheus
-    restart: always
+    restart: unless-stopped
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - app-network
+
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
     networks:
       - app-network
 
@@ -67,3 +105,5 @@ networks:
 
 volumes:
   postgres_data:
+  prometheus_data:
+  grafana_data:
