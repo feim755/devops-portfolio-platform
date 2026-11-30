@@ -69,7 +69,7 @@ What the chart does:
 Optional extras:
 
 ```bash
-make monitoring   # kube-prometheus-stack (Prometheus + Grafana) and a ServiceMonitor for the services
+make monitoring   # Prometheus, Alertmanager and Grafana, see "Observability" below
 make argocd       # ArgoCD that deploys k8s/helm/platform from this repo (GitOps)
 ```
 
@@ -92,9 +92,28 @@ push to main ─► build image ─► Trivy scan ─► push ghcr.io/<owner>/pl
 
 To deploy the published images with ArgoCD (after the first release finished): set the two packages to **public** in GitHub (profile → Packages → package settings → Change visibility), then run `make argocd`.
 
+## Observability
+
+`make monitoring` installs kube-prometheus-stack (Prometheus, Alertmanager, Grafana). The chart then switches on, by itself, the pieces that describe how to watch the platform:
+
+- **ServiceMonitor**: Prometheus scrapes `/metrics` of both services every 15 s
+- **Grafana dashboard "Platform overview"**: requests per second, 5xx error rate, p95 latency, available vs desired replicas, container restarts
+- **Alerts** (`PrometheusRule`): replicas unavailable, error rate above 5%, p95 latency above 1 s, pod crash looping. They are validated with `promtool` in CI.
+
+All of it is code in `k8s/helm/platform/templates` and goes through the same GitOps flow as the application. The monitoring objects are rendered only if the Prometheus Operator CRDs exist, so the chart still installs on a cluster without a monitoring stack.
+
+```bash
+make monitoring                       # install the stack (takes a few minutes)
+kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80    # http://localhost:3000, user admin
+make traffic                          # ~2 minutes of requests so the graphs have data
+```
+
+**Incident drill:** `make chaos-db` stops PostgreSQL (and pauses ArgoCD self-heal so it does not undo the experiment). The data service fails its readiness probe, the replicas panel shows the gap, and after about a minute `PlatformReplicasUnavailable` fires in Alertmanager (`kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-alertmanager 9093:9093`). `make chaos-stop` restores everything.
+
 ## Roadmap
 
 - [x] Stage 0: cleanup, secrets out of the repo, real DB connection, CI, Grafana
 - [x] Stage 1: Helm chart, local Kubernetes (kind), ArgoCD, Kubernetes e2e test in CI
 - [x] Stage 2: images published to GHCR from CI, Trivy scanning, ArgoCD driven by image tags
-- [ ] Stage 3: Terraform + managed Kubernetes in a public cloud, OIDC from CI, dashboards and alerts
+- [x] Stage 3: observability (Prometheus, Grafana dashboard, alerts as code, incident drill)
+- [ ] Stage 4: Terraform + managed Kubernetes in a public cloud, OIDC from CI

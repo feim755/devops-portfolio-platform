@@ -1,0 +1,13 @@
+{{- if .Values.metrics.dashboard.enabled }}
+# Picked up by the Grafana sidecar of kube-prometheus-stack (label grafana_dashboard).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-dashboard
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  platform-overview.json: |-
+{{ .Files.Get "files/dashboard.json" | indent 4 }}
+{{- end }}

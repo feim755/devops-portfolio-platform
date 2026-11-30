@@ -86,9 +86,33 @@ jobs:
         run: |
           helm template platform k8s/helm/platform \
             | kubeconform -strict -summary -kubernetes-version 1.30.0
-          # With the Prometheus Operator CRDs enabled (no schema for those, so skip them)
-          helm template platform k8s/helm/platform --set metrics.serviceMonitor.enabled=true \
+          # As if the Prometheus Operator CRDs were installed (no schema for those, so skip them)
+          helm template platform k8s/helm/platform --api-versions monitoring.coreos.com/v1 \
             | kubeconform -strict -summary -kubernetes-version 1.30.0 -ignore-missing-schemas
+
+      - name: Monitoring objects are rendered when the CRDs exist
+        run: |
+          helm template platform k8s/helm/platform --api-versions monitoring.coreos.com/v1 > with-crds.yaml
+          for kind in ServiceMonitor PrometheusRule; do
+            grep -q "^kind: $kind" with-crds.yaml || { echo "missing $kind"; exit 1; }
+          done
+          grep -q "grafana_dashboard" with-crds.yaml || { echo "missing dashboard ConfigMap"; exit 1; }
+          # Without the CRDs the chart must still install (no ServiceMonitor/PrometheusRule)
+          helm template platform k8s/helm/platform > without-crds.yaml
+          if grep -qE "^kind: (ServiceMonitor|PrometheusRule)" without-crds.yaml; then
+            echo "ServiceMonitor/PrometheusRule rendered without the CRDs"; exit 1
+          fi
+
+      - name: Check alert rules with promtool
+        run: |
+          helm template platform k8s/helm/platform --api-versions monitoring.coreos.com/v1 \
+            | python3 -c "
+          import sys, yaml
+          for d in yaml.safe_load_all(sys.stdin):
+              if d and d.get('kind') == 'PrometheusRule':
+                  yaml.safe_dump({'groups': d['spec']['groups']}, open('rules.yml', 'w'))
+          "
+          docker run --rm -v "$PWD:/w" --entrypoint promtool prom/prometheus:v2.45.0 check rules /w/rules.yml
 
   kubernetes-e2e:
     runs-on: ubuntu-latest
