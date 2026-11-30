@@ -86,7 +86,7 @@ push to main ─► build image ─► Trivy scan ─► push ghcr.io/<owner>/pl
 ```
 
 - `.github/workflows/release.yml` builds both images, prints a Trivy report for HIGH and CRITICAL findings and **fails the build on fixable CRITICAL vulnerabilities**. On pull requests it only builds and scans; it publishes from `main` only.
-- Images are tagged with the immutable commit SHA (plus `latest`), so every deploy can be traced to a commit and rolled back with `git revert`.
+- Images are built for `linux/amd64` and `linux/arm64` (so they also run on Apple Silicon) and tagged with the immutable commit SHA (plus `latest`), so every deploy can be traced to a commit and rolled back with `git revert`.
 - Nobody runs `kubectl apply` or `helm upgrade` by hand: ArgoCD reconciles the cluster to what is in Git (`argocd/application.yaml`, `selfHeal` and `prune` on).
 - Dependabot keeps GitHub Actions, base images and Python dependencies up to date.
 
