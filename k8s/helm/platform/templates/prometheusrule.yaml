@@ -25,7 +25,8 @@ spec:
             summary: '{{ "{{ $labels.deployment }}" }} has unavailable replicas'
             description: 'Available replicas are below the desired number for {{ .Values.metrics.prometheusRule.unavailableFor }}.'
 
-        # More than 5% of requests answered with 5xx.
+        # More than 5% of requests answered with 5xx. Probe endpoints (/health, /ready)
+        # are excluded from the metrics in the app, so only real traffic counts.
         - alert: PlatformHighErrorRate
           expr: |
             sum by (job) (rate(flask_http_request_total{namespace="{{ $ns }}", status=~"5.."}[5m]))
