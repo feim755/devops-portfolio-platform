@@ -52,25 +52,27 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
+      # Trivy runs from its official container image. The image under test is in
+      # the runner's Docker daemon, so the socket is mounted. The vulnerability
+      # database is cached in a host directory shared by both scan steps.
       - name: Trivy report (HIGH and CRITICAL, informational)
-        uses: aquasecurity/trivy-action@v0.33.1
-        with:
-          image-ref: ${{ env.IMAGE }}:scan
-          format: table
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "0"
+        run: |
+          mkdir -p "$HOME/.cache/trivy"
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$HOME/.cache/trivy:/root/.cache/trivy" \
+            aquasec/trivy:0.65.0 image \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 \
+            "$IMAGE:scan"
 
       - name: Trivy gate (fail on fixable CRITICAL vulnerabilities)
-        uses: aquasecurity/trivy-action@v0.33.1
-        env:
-          TRIVY_SKIP_DB_UPDATE: "true"
-        with:
-          image-ref: ${{ env.IMAGE }}:scan
-          format: table
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$HOME/.cache/trivy:/root/.cache/trivy" \
+            aquasec/trivy:0.65.0 image --skip-db-update \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            "$IMAGE:scan"
 
       - name: Log in to GHCR
         if: github.ref == 'refs/heads/main'
