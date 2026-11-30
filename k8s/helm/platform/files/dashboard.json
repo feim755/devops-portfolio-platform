@@ -101,7 +101,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * sum by (job) (rate(flask_http_request_total{namespace=\"platform\",status=~\"5..\"}[5m])) / sum by (job) (rate(flask_http_request_total{namespace=\"platform\"}[5m]))",
+          "expr": "100 * (sum by (job) (rate(flask_http_request_total{namespace=\"platform\",status=~\"5..\"}[5m])) or sum by (job) (rate(flask_http_request_total{namespace=\"platform\"}[5m])) * 0) / sum by (job) (rate(flask_http_request_total{namespace=\"platform\"}[5m]))",
           "legendFormat": "{{job}}"
         }
       ]
