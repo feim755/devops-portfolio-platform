@@ -41,6 +41,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # QEMU lets this amd64 runner build the arm64 variant (Apple Silicon, Graviton).
+      - uses: docker/setup-qemu-action@v3
+
       - uses: docker/setup-buildx-action@v3
 
       - name: Build image (kept locally for scanning)
@@ -82,12 +85,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Push image
-        if: github.ref == 'refs/heads/main'
+      # Multi-arch (amd64 + arm64) build. It runs on pull requests too, so an
+      # arm64 build problem is caught before merge; it only pushes from main.
+      # The scan above covers the amd64 variant (same packages on both).
+      - name: Build multi-arch image (push only from main)
         uses: docker/build-push-action@v6
         with:
           context: ./app_${{ matrix.service }}
-          push: true
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.ref == 'refs/heads/main' }}
+          provenance: false
           tags: |
             ${{ env.IMAGE }}:sha-${{ github.sha }}
             ${{ env.IMAGE }}:latest
