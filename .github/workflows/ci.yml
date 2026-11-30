@@ -63,3 +63,54 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose down -v
+
+  helm-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.15.4
+
+      - name: Install kubeconform
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
+            | tar xz kubeconform
+          sudo mv kubeconform /usr/local/bin/
+
+      - name: Helm lint
+        run: helm lint k8s/helm/platform --strict
+
+      - name: Render and validate against the Kubernetes schemas
+        run: |
+          helm template platform k8s/helm/platform \
+            | kubeconform -strict -summary -kubernetes-version 1.30.0
+          # With the Prometheus Operator CRDs enabled (no schema for those, so skip them)
+          helm template platform k8s/helm/platform --set metrics.serviceMonitor.enabled=true \
+            | kubeconform -strict -summary -kubernetes-version 1.30.0 -ignore-missing-schemas
+
+  kubernetes-e2e:
+    runs-on: ubuntu-latest
+    needs: [lint-and-test, helm-validate]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          config: k8s/kind/kind-config.yaml
+          cluster_name: platform
+
+      - name: Ingress, images, secret, deploy
+        run: make ingress images secret deploy
+
+      - name: Smoke test through the ingress
+        run: make smoke
+
+      - name: Debug info on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl -n platform describe pods
+          kubectl -n platform logs -l app.kubernetes.io/name=platform --all-containers --tail=100

@@ -1,0 +1,51 @@
+{{- if .Values.networkPolicy.enabled }}
+# PostgreSQL accepts connections only from the data service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-postgres
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "platform.selector" (dict "ctx" . "component" "postgres") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "platform.selector" (dict "ctx" . "component" "data") | nindent 14 }}
+      ports:
+        - port: 5432
+---
+# The app services accept traffic only from the ingress controller and from
+# Prometheus (namespace "monitoring").
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-apps
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: ["auth", "data"]
+      - key: app.kubernetes.io/instance
+        operator: In
+        values: ["{{ .Release.Name }}"]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: 5000
+        - port: 5001
+{{- end }}
