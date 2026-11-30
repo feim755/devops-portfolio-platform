@@ -1,0 +1,48 @@
+# Images are built locally and loaded into kind (see the Makefile).
+# CI will later publish them to a registry and these values will point there.
+auth:
+  image:
+    repository: platform-auth
+    tag: dev
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 128Mi }
+
+data:
+  image:
+    repository: platform-data
+    tag: dev
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 128Mi }
+
+postgres:
+  image:
+    repository: postgres
+    tag: 15-alpine
+  storage: 1Gi
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+imagePullPolicy: IfNotPresent
+
+# The chart never stores passwords. It expects a Secret with the keys
+# POSTGRES_DB, POSTGRES_USER and POSTGRES_PASSWORD (created by `make secret`).
+database:
+  existingSecret: platform-db
+
+ingress:
+  enabled: true
+  className: nginx
+
+networkPolicy:
+  # Only enforced if the cluster's CNI supports NetworkPolicy.
+  enabled: true
+
+metrics:
+  serviceMonitor:
+    # Needs the Prometheus Operator CRDs (installed by `make monitoring`).
+    enabled: false

@@ -1,0 +1,23 @@
+# GitOps: ArgoCD watches this repo and keeps the cluster equal to what is in Git.
+# The Application name must equal the Helm release name ("platform") so the
+# tracking labels of ArgoCD and Helm do not conflict.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/feim755/devops-portfolio-platform.git
+    targetRevision: main
+    path: k8s/helm/platform
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: platform
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
