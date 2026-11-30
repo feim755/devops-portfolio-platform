@@ -43,6 +43,13 @@ networkPolicy:
   enabled: true
 
 metrics:
+  # ServiceMonitor and PrometheusRule are rendered only when the Prometheus
+  # Operator CRDs exist in the cluster (installed by `make monitoring`).
   serviceMonitor:
-    # Needs the Prometheus Operator CRDs (installed by `make monitoring`).
-    enabled: false
+    enabled: true
+  prometheusRule:
+    enabled: true
+    unavailableFor: 1m
+  # ConfigMap with a Grafana dashboard, loaded by the Grafana sidecar.
+  dashboard:
+    enabled: true

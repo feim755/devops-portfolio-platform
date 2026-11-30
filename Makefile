@@ -3,12 +3,14 @@ NS      ?= platform
 URL     ?= http://localhost:8080
 INGRESS_NGINX = https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.10.1/deploy/static/provider/kind/deploy.yaml
 
-.PHONY: help up down cluster ingress images secret deploy monitoring argocd smoke
+.PHONY: help up down cluster ingress images secret deploy monitoring traffic chaos-db chaos-stop argocd smoke
 
 help:
 	@echo "make up          create the kind cluster, ingress, images, secret and deploy the chart"
 	@echo "make smoke       call the API through the ingress"
-	@echo "make monitoring  install Prometheus + Grafana (kube-prometheus-stack)"
+	@echo "make monitoring  install Prometheus, Alertmanager and Grafana (kube-prometheus-stack)"
+	@echo "make traffic     send requests for ~2 minutes so the dashboard has data"
+	@echo "make chaos-db    incident drill: stop PostgreSQL (make chaos-stop restores it)"
 	@echo "make argocd      install ArgoCD and register the platform Application"
 	@echo "make down        delete the cluster"
 
@@ -40,16 +42,53 @@ deploy:
 	helm upgrade --install platform k8s/helm/platform \
 		--namespace $(NS) --wait --timeout 3m $(HELM_ARGS)
 
+# Prometheus, Alertmanager and Grafana. The control-plane scrapers and node
+# exporter are disabled because they do not work (or only add noise) on kind.
+# The chart's own ServiceMonitor, alerts and dashboard switch on by themselves
+# once the Prometheus Operator CRDs exist, so we only need to re-sync it.
 monitoring:
 	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 	helm repo update
 	helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
 		--namespace monitoring --create-namespace \
 		--set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
+		--set prometheus.prometheusSpec.ruleSelectorNilUsesHelmValues=false \
+		--set kubeControllerManager.enabled=false \
+		--set kubeScheduler.enabled=false \
+		--set kubeEtcd.enabled=false \
+		--set kubeProxy.enabled=false \
+		--set nodeExporter.enabled=false \
 		--wait --timeout 8m
-	$(MAKE) deploy HELM_ARGS="--set metrics.serviceMonitor.enabled=true"
-	@echo "Grafana:    kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80"
-	@echo "Password:   kubectl -n monitoring get secret monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d"
+	@if kubectl -n argocd get application platform >/dev/null 2>&1; then \
+		kubectl -n argocd annotate application platform argocd.argoproj.io/refresh=hard --overwrite; \
+	else \
+		$(MAKE) deploy; \
+	fi
+	@echo "Grafana:       kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80   (http://localhost:3000, user admin)"
+	@echo "Password:      kubectl -n monitoring get secret monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d"
+	@echo "Prometheus:    kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-prometheus 9090:9090"
+	@echo "Alertmanager:  kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-alertmanager 9093:9093"
+
+# Generates traffic for about two minutes so the dashboard has data to show.
+traffic:
+	@echo "Sending requests to $(URL) ..."
+	@i=0; while [ $$i -lt 400 ]; do \
+		curl -s -o /dev/null -X POST $(URL)/api/v1/auth/login; \
+		curl -s -o /dev/null $(URL)/api/v1/data/items; \
+		i=$$((i+1)); sleep 0.3; \
+	done; echo done
+
+# Incident drill: take PostgreSQL down. ArgoCD self-heal is switched off first,
+# otherwise it would bring the database back within seconds.
+chaos-db:
+	-kubectl -n argocd patch application platform --type merge -p '{"spec":{"syncPolicy":{"automated":{"selfHeal":false,"prune":true}}}}'
+	kubectl -n $(NS) scale statefulset platform-postgres --replicas=0
+	@echo "PostgreSQL is down. Watch the Grafana dashboard and the alerts, then run: make chaos-stop"
+
+chaos-stop:
+	kubectl -n $(NS) scale statefulset platform-postgres --replicas=1
+	-kubectl -n argocd patch application platform --type merge -p '{"spec":{"syncPolicy":{"automated":{"selfHeal":true,"prune":true}}}}'
+	@echo "PostgreSQL restored, self-heal back on."
 
 argocd:
 	kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -

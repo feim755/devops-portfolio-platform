@@ -1,0 +1,60 @@
+{{- /* Rendered only when the Prometheus Operator CRDs exist in the cluster. */ -}}
+{{- if and .Values.metrics.prometheusRule.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") }}
+{{- $ns := .Release.Namespace }}
+{{- $deploy := printf "%s-(auth|data)" .Release.Name }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: platform.rules
+      rules:
+        # Fewer ready replicas than desired. Also fires when PostgreSQL is down,
+        # because the data service then fails its /ready probe.
+        - alert: PlatformReplicasUnavailable
+          expr: |
+            kube_deployment_status_replicas_available{namespace="{{ $ns }}", deployment=~"{{ $deploy }}"}
+              < kube_deployment_spec_replicas{namespace="{{ $ns }}", deployment=~"{{ $deploy }}"}
+          for: {{ .Values.metrics.prometheusRule.unavailableFor }}
+          labels:
+            severity: critical
+          annotations:
+            summary: '{{ "{{ $labels.deployment }}" }} has unavailable replicas'
+            description: 'Available replicas are below the desired number for {{ .Values.metrics.prometheusRule.unavailableFor }}.'
+
+        # More than 5% of requests answered with 5xx.
+        - alert: PlatformHighErrorRate
+          expr: |
+            sum by (job) (rate(flask_http_request_total{namespace="{{ $ns }}", status=~"5.."}[5m]))
+              / sum by (job) (rate(flask_http_request_total{namespace="{{ $ns }}"}[5m])) > 0.05
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: 'High 5xx error rate on {{ "{{ $labels.job }}" }}'
+            description: 'More than 5% of requests failed over the last 5 minutes.'
+
+        # 95th percentile latency above one second.
+        - alert: PlatformHighLatency
+          expr: |
+            histogram_quantile(0.95,
+              sum by (job, le) (rate(flask_http_request_duration_seconds_bucket{namespace="{{ $ns }}"}[5m]))) > 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: 'p95 latency above 1s on {{ "{{ $labels.job }}" }}'
+
+        # A container restarted more than three times in 15 minutes.
+        - alert: PlatformPodCrashLooping
+          expr: |
+            increase(kube_pod_container_status_restarts_total{namespace="{{ $ns }}", pod=~"{{ .Release.Name }}-.*"}[15m]) > 3
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: 'Pod {{ "{{ $labels.pod }}" }} is restarting repeatedly'
+{{- end }}
