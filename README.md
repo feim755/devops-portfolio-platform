@@ -75,9 +75,26 @@ make argocd       # ArgoCD that deploys k8s/helm/platform from this repo (GitOps
 
 CI validates the chart (`helm lint`, `kubeconform`) and runs the whole thing in a kind cluster on every push.
 
+## Release pipeline (GitOps)
+
+```
+push to main ─► build image ─► Trivy scan ─► push ghcr.io/<owner>/platform-{auth,data}:sha-<commit>
+                                                   │
+                      CI commits the new tag to k8s/helm/platform/values-ghcr.yaml
+                                                   │
+                      ArgoCD sees the commit and rolls the cluster forward
+```
+
+- `.github/workflows/release.yml` builds both images, prints a Trivy report for HIGH and CRITICAL findings and **fails the build on fixable CRITICAL vulnerabilities**. On pull requests it only builds and scans; it publishes from `main` only.
+- Images are tagged with the immutable commit SHA (plus `latest`), so every deploy can be traced to a commit and rolled back with `git revert`.
+- Nobody runs `kubectl apply` or `helm upgrade` by hand: ArgoCD reconciles the cluster to what is in Git (`argocd/application.yaml`, `selfHeal` and `prune` on).
+- Dependabot keeps GitHub Actions, base images and Python dependencies up to date.
+
+To deploy the published images with ArgoCD (after the first release finished): set the two packages to **public** in GitHub (profile → Packages → package settings → Change visibility), then run `make argocd`.
+
 ## Roadmap
 
 - [x] Stage 0: cleanup, secrets out of the repo, real DB connection, CI, Grafana
 - [x] Stage 1: Helm chart, local Kubernetes (kind), ArgoCD, Kubernetes e2e test in CI
-- [ ] Stage 2: publish images to a registry from CI, Trivy scanning, ArgoCD driven by image tags
+- [x] Stage 2: images published to GHCR from CI, Trivy scanning, ArgoCD driven by image tags
 - [ ] Stage 3: Terraform + managed Kubernetes in a public cloud, OIDC from CI, dashboards and alerts
