@@ -2,8 +2,8 @@
 auth:
   image:
     repository: ghcr.io/feim755/platform-auth
-    tag: sha-8eff4aafeb122ab5429bca3a77568499e2557871
+    tag: sha-ed98b9d42241c9d5ffae6dc5e3f3b11d65055333
 data:
   image:
     repository: ghcr.io/feim755/platform-data
-    tag: sha-8eff4aafeb122ab5429bca3a77568499e2557871
+    tag: sha-ed98b9d42241c9d5ffae6dc5e3f3b11d65055333
