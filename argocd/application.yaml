@@ -12,6 +12,13 @@ spec:
     repoURL: https://github.com/feim755/devops-portfolio-platform.git
     targetRevision: main
     path: k8s/helm/platform
+    helm:
+      # Written by the release workflow: the image repositories and the
+      # immutable sha-<commit> tag of the latest build. A deploy is a commit.
+      ignoreMissingValueFiles: true
+      valueFiles:
+        - values.yaml
+        - values-ghcr.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: platform
