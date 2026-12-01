@@ -110,6 +110,10 @@ make traffic                          # ~2 minutes of requests so the graphs hav
 
 **Incident drill:** `make chaos-db` stops PostgreSQL (and pauses ArgoCD self-heal so it does not undo the experiment). The data service fails its readiness probe, the replicas panel shows the gap, and after about a minute `PlatformReplicasUnavailable` fires in Alertmanager (`kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-alertmanager 9093:9093`). `make chaos-stop` restores everything.
 
+## Documentation
+
+- [Architecture and decisions](docs/ARCHITECTURE.md): diagrams, the incident drill story, trade-offs and likely interview questions.
+
 ## Roadmap
 
 - [x] Stage 0: cleanup, secrets out of the repo, real DB connection, CI, Grafana
