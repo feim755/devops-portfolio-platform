@@ -29,7 +29,8 @@ images:
 	docker build -t platform-data:dev ./app_data
 	kind load docker-image platform-auth:dev platform-data:dev --name $(CLUSTER)
 
-# Creates the database Secret once, with a random password. Never stored in git.
+# Creates the database and token-signing Secrets once, with random values.
+# Never stored in git. Run it before deploying a version that needs a new Secret.
 secret:
 	kubectl create namespace $(NS) --dry-run=client -o yaml | kubectl apply -f -
 	kubectl -n $(NS) get secret platform-db >/dev/null 2>&1 || \
@@ -37,6 +38,9 @@ secret:
 			--from-literal=POSTGRES_DB=devops_db \
 			--from-literal=POSTGRES_USER=devops_user \
 			--from-literal=POSTGRES_PASSWORD=$$(openssl rand -hex 16)
+	kubectl -n $(NS) get secret platform-jwt >/dev/null 2>&1 || \
+		kubectl -n $(NS) create secret generic platform-jwt \
+			--from-literal=JWT_SECRET=$$(openssl rand -hex 32)
 
 deploy:
 	helm upgrade --install platform k8s/helm/platform \
@@ -99,14 +103,21 @@ argocd:
 	@echo "Password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"
 
 smoke:
-	curl -fsS --retry 15 --retry-delay 3 --retry-connrefused -X POST $(URL)/api/v1/auth/login
-	@echo
-	curl -fsS --retry 15 --retry-delay 3 --retry-connrefused $(URL)/api/v1/data/metrics
-	@echo
-	curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"k8s-check"}' $(URL)/api/v1/data/items
-	@echo
-	curl -fsS $(URL)/api/v1/data/items
-	@echo
+	@set -e; \
+	EMAIL="smoke-$$(date +%s)@example.com"; \
+	curl -fsS --retry 15 --retry-delay 3 --retry-connrefused -X POST \
+		-H 'Content-Type: application/json' \
+		-d "{\"company\":\"Smoke Co\",\"email\":\"$$EMAIL\",\"password\":\"correct-horse-battery\"}" \
+		$(URL)/api/v1/auth/register; echo; \
+	TOKEN=$$(curl -fsS -X POST -H 'Content-Type: application/json' \
+		-d "{\"email\":\"$$EMAIL\",\"password\":\"correct-horse-battery\"}" \
+		$(URL)/api/v1/auth/login | python3 -c 'import sys, json; print(json.load(sys.stdin)["token"])'); \
+	curl -fsS -H "Authorization: Bearer $$TOKEN" $(URL)/api/v1/auth/me; echo; \
+	if curl -fsS -H 'Authorization: Bearer garbage' $(URL)/api/v1/auth/me >/dev/null 2>&1; then \
+		echo "a garbage token was accepted"; exit 1; fi; \
+	curl -fsS --retry 15 --retry-delay 3 --retry-connrefused $(URL)/api/v1/data/metrics; echo; \
+	curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"k8s-check"}' $(URL)/api/v1/data/items; echo; \
+	curl -fsS $(URL)/api/v1/data/items; echo
 
 down:
 	kind delete cluster --name $(CLUSTER)

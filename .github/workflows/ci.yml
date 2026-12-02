@@ -50,7 +50,16 @@ jobs:
       - name: Smoke test through the gateway
         run: |
           curl -fsS http://localhost/health
-          curl -fsS -X POST http://localhost/api/v1/auth/login
+          curl -fsS -X POST -H 'Content-Type: application/json' \
+            -d '{"company":"CI Co","email":"ci@example.com","password":"correct-horse-battery"}' \
+            http://localhost/api/v1/auth/register
+          TOKEN=$(curl -fsS -X POST -H 'Content-Type: application/json' \
+            -d '{"email":"ci@example.com","password":"correct-horse-battery"}' \
+            http://localhost/api/v1/auth/login | python3 -c 'import sys, json; print(json.load(sys.stdin)["token"])')
+          curl -fsS -H "Authorization: Bearer $TOKEN" http://localhost/api/v1/auth/me
+          if curl -fsS -H 'Authorization: Bearer garbage' http://localhost/api/v1/auth/me; then
+            echo "a garbage token was accepted"; exit 1
+          fi
           curl -fsS http://localhost/api/v1/data/metrics
           curl -fsS -X POST -H 'Content-Type: application/json' \
             -d '{"name":"ci-check"}' http://localhost/api/v1/data/items

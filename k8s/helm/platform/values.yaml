@@ -5,6 +5,8 @@ auth:
     repository: platform-auth
     tag: dev
   replicas: 2
+  # Secret with the key JWT_SECRET (created by `make secret`), used to sign tokens.
+  jwtExistingSecret: platform-jwt
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { cpu: 250m, memory: 128Mi }
