@@ -62,7 +62,7 @@ What the chart does:
 - `auth` and `data` Deployments (2 replicas each) with resource requests/limits, non-root containers, dropped capabilities
 - Separate probes: `/health` for liveness, `/ready` (checks the database) for readiness
 - PostgreSQL as a StatefulSet with a persistent volume
-- The database password is **not** in Git: `make secret` generates it as a Kubernetes Secret and the chart only references it
+- The database password and the token-signing key are **not** in Git: `make secret` generates them as Kubernetes Secrets (`platform-db`, `platform-jwt`) and the chart only references them. Run `make secret` before deploying a version that needs a new Secret.
 - Ingress routes `/api/v1/auth` and `/api/v1/data`
 - NetworkPolicies: only the data service may reach PostgreSQL (enforced only if the cluster CNI supports it)
 
@@ -109,6 +109,20 @@ make traffic                          # ~2 minutes of requests so the graphs hav
 ```
 
 **Incident drill:** `make chaos-db` stops PostgreSQL (and pauses ArgoCD self-heal so it does not undo the experiment). The data service fails its readiness probe, the replicas panel shows the gap, and after about a minute `PlatformReplicasUnavailable` fires in Alertmanager (`kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-alertmanager 9093:9093`). `make chaos-stop` restores everything.
+
+## Authentication API
+
+The `auth` service has real accounts (companies and users, stored in PostgreSQL):
+
+```bash
+curl -X POST -H 'Content-Type: application/json' http://localhost:8080/api/v1/auth/register \
+  -d '{"company":"Salon Rosa","email":"owner@example.com","password":"at-least-10-characters"}'
+curl -X POST -H 'Content-Type: application/json' http://localhost:8080/api/v1/auth/login \
+  -d '{"email":"owner@example.com","password":"at-least-10-characters"}'      # returns a token (1 hour)
+curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/auth/me
+```
+
+Passwords are stored only as salted hashes, wrong password and unknown e-mail give the same answer, and tokens are signed (HS256) and checked for signature, issuer and expiry.
 
 ## Documentation
 

@@ -1,5 +1,5 @@
 {{- if .Values.networkPolicy.enabled }}
-# PostgreSQL accepts connections only from the data service.
+# PostgreSQL accepts connections only from the auth and data services.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -14,8 +14,13 @@ spec:
   ingress:
     - from:
         - podSelector:
-            matchLabels:
-              {{- include "platform.selector" (dict "ctx" . "component" "data") | nindent 14 }}
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: ["auth", "data"]
+              - key: app.kubernetes.io/instance
+                operator: In
+                values: ["{{ .Release.Name }}"]
       ports:
         - port: 5432
 ---
