@@ -38,6 +38,9 @@ secret:
 			--from-literal=POSTGRES_DB=devops_db \
 			--from-literal=POSTGRES_USER=devops_user \
 			--from-literal=POSTGRES_PASSWORD=$$(openssl rand -hex 16)
+	kubectl -n $(NS) get secret platform-jwt >/dev/null 2>&1 || \
+		kubectl -n $(NS) create secret generic platform-jwt \
+			--from-literal=JWT_SECRET=$$(openssl rand -hex 32)
 
 deploy:
 	helm upgrade --install platform k8s/helm/platform \
