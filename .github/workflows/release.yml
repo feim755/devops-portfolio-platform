@@ -47,7 +47,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Build image (kept locally for scanning)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./app_${{ matrix.service }}
           load: true
@@ -89,7 +89,7 @@ jobs:
       # arm64 build problem is caught before merge; it only pushes from main.
       # The scan above covers the amd64 variant (same packages on both).
       - name: Build multi-arch image (push only from main)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./app_${{ matrix.service }}
           platforms: linux/amd64,linux/arm64
