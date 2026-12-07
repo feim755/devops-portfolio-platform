@@ -1,5 +1,5 @@
 {{- if .Values.networkPolicy.enabled }}
-# PostgreSQL accepts connections only from the auth and data services.
+# PostgreSQL accepts connections only from the auth, data and booking services.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -17,7 +17,7 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/component
                 operator: In
-                values: ["auth", "data"]
+                values: ["auth", "data", "booking"]
               - key: app.kubernetes.io/instance
                 operator: In
                 values: ["{{ .Release.Name }}"]
@@ -37,7 +37,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: In
-        values: ["auth", "data"]
+        values: ["auth", "data", "booking"]
       - key: app.kubernetes.io/instance
         operator: In
         values: ["{{ .Release.Name }}"]
@@ -53,4 +53,5 @@ spec:
       ports:
         - port: 5000
         - port: 5001
+        - port: 5002
 {{- end }}

@@ -124,6 +124,26 @@ curl -H "Authorization: Bearer <token>" http://localhost:8080/api/v1/auth/me
 
 Passwords are stored only as salted hashes, wrong password and unknown e-mail give the same answer, and tokens are signed (HS256) and checked for signature, issuer and expiry.
 
+## Booking API (multi-tenant)
+
+The `booking` service stores services, customers and appointments per company. The company comes from the token, never from the request.
+
+```bash
+TOKEN=<token from /auth/login>
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' http://localhost:8080/api/v1/booking/services \
+  -d '{"name":"Haircut","duration_min":30,"price_cents":2500}'
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' http://localhost:8080/api/v1/booking/customers -d '{"name":"Ana"}'
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' http://localhost:8080/api/v1/booking/appointments \
+  -d '{"service_id":"<id>","customer_id":"<id>","starts_at":"2026-12-10T10:00:00+02:00"}'
+```
+
+How companies are kept apart:
+
+- **PostgreSQL Row-Level Security** (`app_booking/migrations/001_init.sql`): every query runs in a transaction that sets `app.tenant_id`, and the database only returns that company's rows. If the setting is missing, nothing is returned.
+- The service connects as a restricted role (`booking_app`: not a superuser, cannot bypass RLS, no DELETE, cannot change the schema). The owner account is used only by the migration init container.
+- Composite foreign keys stop an appointment from pointing at another company's service or customer, and an exclusion constraint prevents double booking.
+- Tests run against a real PostgreSQL in CI, and the smoke test registers two companies and checks that the second sees none of the first one's data.
+
 ## Documentation
 
 - [Architecture and decisions](docs/ARCHITECTURE.md): diagrams, the incident drill story, trade-offs and likely interview questions.

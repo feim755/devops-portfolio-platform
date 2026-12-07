@@ -1,0 +1,109 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-booking
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    app.kubernetes.io/component: booking
+spec:
+  replicas: {{ .Values.booking.replicas }}
+  selector:
+    matchLabels:
+      {{- include "platform.selector" (dict "ctx" . "component" "booking") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "platform.labels" . | nindent 8 }}
+        app.kubernetes.io/component: booking
+    spec:
+      # The schema is created and updated by an init container that runs with the
+      # database owner account. Several replicas are fine: they take turns (advisory
+      # lock). The service itself never sees the owner password.
+      initContainers:
+        - name: migrate
+          image: "{{ .Values.booking.image.repository }}:{{ .Values.booking.image.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          command: ["python", "migrate.py"]
+          env:
+            - name: DB_HOST
+              value: {{ .Release.Name }}-postgres
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: POSTGRES_DB
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: POSTGRES_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: POSTGRES_PASSWORD
+            - name: BOOKING_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.booking.dbExistingSecret }}
+                  key: BOOKING_DB_PASSWORD
+          resources:
+            requests: { cpu: 25m, memory: 48Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          securityContext:
+            {{- include "platform.containerSecurity" . | nindent 12 }}
+      containers:
+        - name: booking
+          image: "{{ .Values.booking.image.repository }}:{{ .Values.booking.image.tag }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 5002
+          env:
+            - name: DB_HOST
+              value: {{ .Release.Name }}-postgres
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret }}
+                  key: POSTGRES_DB
+            # The restricted role (no superuser, no RLS bypass), not the owner account.
+            - name: DB_USER
+              value: booking_app
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.booking.dbExistingSecret }}
+                  key: BOOKING_DB_PASSWORD
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.booking.jwtExistingSecret }}
+                  key: JWT_SECRET
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.booking.resources | nindent 12 }}
+          securityContext:
+            {{- include "platform.containerSecurity" . | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-booking
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    app.kubernetes.io/component: booking
+spec:
+  selector:
+    {{- include "platform.selector" (dict "ctx" . "component" "booking") | nindent 4 }}
+  ports:
+    - name: http
+      port: 5002
+      targetPort: http

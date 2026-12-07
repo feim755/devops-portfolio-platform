@@ -24,4 +24,11 @@ spec:
                 name: {{ .Release.Name }}-data
                 port:
                   name: http
+          - path: /api/v1/booking
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Release.Name }}-booking
+                port:
+                  name: http
 {{- end }}

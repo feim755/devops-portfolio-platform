@@ -14,7 +14,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: In
-        values: ["auth", "data"]
+        values: ["auth", "data", "booking"]
   endpoints:
     - port: http
       path: /metrics

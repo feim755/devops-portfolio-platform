@@ -20,6 +20,19 @@ data:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { cpu: 250m, memory: 128Mi }
 
+booking:
+  image:
+    repository: platform-booking
+    tag: dev
+  replicas: 2
+  # Secret with BOOKING_DB_PASSWORD: the password of the restricted database role
+  # "booking_app" (created by `make secret`).
+  dbExistingSecret: platform-booking-db
+  jwtExistingSecret: platform-jwt
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 128Mi }
+
 postgres:
   image:
     repository: postgres

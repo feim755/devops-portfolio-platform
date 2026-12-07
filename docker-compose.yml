@@ -44,6 +44,47 @@ services:
     networks:
       - app-network
 
+  # Runs once: creates/updates the booking tables with the database owner account.
+  booking_migrate:
+    build: ./app_booking
+    container_name: booking-migrate
+    command: ["python", "migrate.py"]
+    restart: "no"
+    environment:
+      DB_HOST: postgres-db
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD}
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+    networks:
+      - app-network
+
+  app_booking:
+    build: ./app_booking
+    container_name: booking-service
+    restart: unless-stopped
+    expose:
+      - "5002"
+    environment:
+      DB_HOST: postgres-db
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: booking_app
+      DB_PASSWORD: ${BOOKING_DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      booking_migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5002/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - app-network
+
   postgres-db:
     image: postgres:15-alpine
     container_name: postgres-db
@@ -74,6 +115,8 @@ services:
       app_auth:
         condition: service_healthy
       app_data:
+        condition: service_healthy
+      app_booking:
         condition: service_healthy
     networks:
       - app-network
