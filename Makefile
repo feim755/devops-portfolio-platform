@@ -27,9 +27,10 @@ ingress:
 images:
 	docker build -t platform-auth:dev ./app_auth
 	docker build -t platform-data:dev ./app_data
-	kind load docker-image platform-auth:dev platform-data:dev --name $(CLUSTER)
+	docker build -t platform-booking:dev ./app_booking
+	kind load docker-image platform-auth:dev platform-data:dev platform-booking:dev --name $(CLUSTER)
 
-# Creates the database and token-signing Secrets once, with random values.
+# Creates the database, token-signing and booking-role Secrets once, with random values.
 # Never stored in git. Run it before deploying a version that needs a new Secret.
 secret:
 	kubectl create namespace $(NS) --dry-run=client -o yaml | kubectl apply -f -
@@ -41,6 +42,9 @@ secret:
 	kubectl -n $(NS) get secret platform-jwt >/dev/null 2>&1 || \
 		kubectl -n $(NS) create secret generic platform-jwt \
 			--from-literal=JWT_SECRET=$$(openssl rand -hex 32)
+	kubectl -n $(NS) get secret platform-booking-db >/dev/null 2>&1 || \
+		kubectl -n $(NS) create secret generic platform-booking-db \
+			--from-literal=BOOKING_DB_PASSWORD=$$(openssl rand -hex 24)
 
 deploy:
 	helm upgrade --install platform k8s/helm/platform \
@@ -115,6 +119,15 @@ smoke:
 	curl -fsS -H "Authorization: Bearer $$TOKEN" $(URL)/api/v1/auth/me; echo; \
 	if curl -fsS -H 'Authorization: Bearer garbage' $(URL)/api/v1/auth/me >/dev/null 2>&1; then \
 		echo "a garbage token was accepted"; exit 1; fi; \
+	AUTH="Authorization: Bearer $$TOKEN"; JSON='Content-Type: application/json'; \
+	curl -fsS --retry 15 --retry-delay 3 --retry-connrefused -H "$$AUTH" $(URL)/api/v1/booking/services; echo; \
+	curl -fsS -X POST -H "$$AUTH" -H "$$JSON" -d '{"name":"Haircut","duration_min":30,"price_cents":2500}' $(URL)/api/v1/booking/services; echo; \
+	EMAIL2="smoke2-$$(date +%s)@example.com"; \
+	curl -fsS -X POST -H "$$JSON" -d "{\"company\":\"Other Co\",\"email\":\"$$EMAIL2\",\"password\":\"correct-horse-battery\"}" $(URL)/api/v1/auth/register >/dev/null; \
+	TOKEN2=$$(curl -fsS -X POST -H "$$JSON" -d "{\"email\":\"$$EMAIL2\",\"password\":\"correct-horse-battery\"}" $(URL)/api/v1/auth/login | python3 -c 'import sys, json; print(json.load(sys.stdin)["token"])'); \
+	SEEN=$$(curl -fsS -H "Authorization: Bearer $$TOKEN2" $(URL)/api/v1/booking/services); \
+	if [ "$$SEEN" != "[]" ]; then echo "tenant isolation broken, second company sees: $$SEEN"; exit 1; fi; \
+	echo "isolation ok: the second company sees no services"; \
 	curl -fsS --retry 15 --retry-delay 3 --retry-connrefused $(URL)/api/v1/data/metrics; echo; \
 	curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"k8s-check"}' $(URL)/api/v1/data/items; echo; \
 	curl -fsS $(URL)/api/v1/data/items; echo

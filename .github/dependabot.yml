@@ -20,3 +20,11 @@ updates:
     directory: /app_data
     schedule:
       interval: weekly
+  - package-ecosystem: pip
+    directory: /app_booking
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /app_booking
+    schedule:
+      interval: weekly
