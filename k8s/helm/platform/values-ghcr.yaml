@@ -2,8 +2,12 @@
 auth:
   image:
     repository: ghcr.io/feim755/platform-auth
-    tag: sha-293399fd5125909eddb7e720499fca093134c72b
+    tag: sha-0ddd29bb57fc6e9289fa11f15e291e748aa71b6e
 data:
   image:
     repository: ghcr.io/feim755/platform-data
-    tag: sha-293399fd5125909eddb7e720499fca093134c72b
+    tag: sha-0ddd29bb57fc6e9289fa11f15e291e748aa71b6e
+booking:
+  image:
+    repository: ghcr.io/feim755/platform-booking
+    tag: sha-0ddd29bb57fc6e9289fa11f15e291e748aa71b6e
