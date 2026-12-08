@@ -48,7 +48,7 @@ jobs:
       # QEMU lets this amd64 runner build the arm64 variant (Apple Silicon, Graviton).
       - uses: docker/setup-qemu-action@v3
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Build image (kept locally for scanning)
         uses: docker/build-push-action@v6
