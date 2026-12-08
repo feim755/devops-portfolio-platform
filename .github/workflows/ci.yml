@@ -171,6 +171,27 @@ jobs:
           "
           docker run --rm -v "$PWD:/w" --entrypoint promtool prom/prometheus:v2.45.0 check rules /w/rules.yml
 
+  # Terraform is only checked here (formatting and syntax). CI has no AWS
+  # credentials: nothing is ever created from a pull request.
+  terraform-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      - name: Formatting
+        run: terraform fmt -check -recursive infra
+
+      - name: Validate every directory
+        run: |
+          for dir in infra/*/; do
+            echo "== $dir"
+            (cd "$dir" && terraform init -backend=false -input=false && terraform validate)
+          done
+
   kubernetes-e2e:
     runs-on: ubuntu-latest
     needs: [lint-and-test, helm-validate]
