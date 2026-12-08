@@ -1,0 +1,26 @@
+# Overrides for the AWS server (k3s on a single t4g.small, 2 GiB of memory).
+# Used on top of values.yaml and values-ghcr.yaml:
+#   helm upgrade --install platform k8s/helm/platform \
+#     -f k8s/helm/platform/values-ghcr.yaml -f k8s/helm/platform/values-aws.yaml
+
+# k3s ships Traefik as its ingress controller (the local kind cluster uses nginx).
+ingress:
+  className: traefik
+
+# One copy of each service: the server has little memory. When it is resized
+# (instance_type in infra/platform), raise these back to 2.
+auth:
+  replicas: 1
+data:
+  replicas: 1
+booking:
+  replicas: 1
+
+postgres:
+  # k3s stores volumes on the server disk (20 GB) through its local-path provisioner.
+  storage: 5Gi
+
+# No Prometheus on this server yet (it needs more memory).
+metrics:
+  dashboard:
+    enabled: false

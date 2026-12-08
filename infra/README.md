@@ -54,3 +54,22 @@ SSH is open only to your current IP. If your IP changes, update `ssh_allowed_cid
 The Kubernetes API is not exposed; use the `kubectl_tunnel_command` output.
 Cost: roughly 18 USD per month with the server running 24/7 (compute, public IPv4, disk).
 `terraform destroy` removes everything in this directory (not the state bucket).
+
+## Deploying the platform to the server
+
+```bash
+# Window 1: the SSH tunnel to the (closed) Kubernetes API. Leave it open.
+ssh -o ExitOnForwardFailure=yes -i ~/.ssh/zapishi-aws -N -L 6443:127.0.0.1:6443 ubuntu@<public_ip>
+
+# Window 2: one-time copy of the cluster configuration (it contains admin credentials: never commit it)
+scp -i ~/.ssh/zapishi-aws ubuntu@<public_ip>:/etc/rancher/k3s/k3s.yaml ~/.kube/zapishi-k3s.yaml
+chmod 600 ~/.kube/zapishi-k3s.yaml
+sed -i '' -E 's/^( *(- )?(name|cluster|user): )default$/\1zapishi/; s/^current-context: default$/current-context: zapishi/' ~/.kube/zapishi-k3s.yaml
+
+export KUBECONFIG=~/.kube/zapishi-k3s.yaml   # only for this window
+make aws-deploy                              # refuses to run unless kubectl points at the AWS server
+make smoke URL=http://<public_ip>
+```
+
+`values-aws.yaml` switches the ingress class to Traefik (bundled with k3s) and runs one copy of each service.
+The site is plain HTTP for now: do not enter real passwords until HTTPS is set up.

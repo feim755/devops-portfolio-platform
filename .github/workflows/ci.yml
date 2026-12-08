@@ -147,6 +147,16 @@ jobs:
           helm template platform k8s/helm/platform --api-versions monitoring.coreos.com/v1 \
             | kubeconform -strict -summary -kubernetes-version 1.30.0 -ignore-missing-schemas
 
+      - name: AWS values render and validate
+        run: |
+          helm lint k8s/helm/platform --strict \
+            -f k8s/helm/platform/values-ghcr.yaml -f k8s/helm/platform/values-aws.yaml
+          helm template platform k8s/helm/platform \
+            -f k8s/helm/platform/values-ghcr.yaml -f k8s/helm/platform/values-aws.yaml > aws.yaml
+          kubeconform -strict -summary -kubernetes-version 1.30.0 aws.yaml
+          grep -q "ingressClassName: traefik" aws.yaml
+          test "$(grep -c 'replicas: 1$' aws.yaml)" -ge 4
+
       - name: Monitoring objects are rendered when the CRDs exist
         run: |
           helm template platform k8s/helm/platform --api-versions monitoring.coreos.com/v1 > with-crds.yaml
