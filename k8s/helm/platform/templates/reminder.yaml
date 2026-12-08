@@ -1,0 +1,137 @@
+# Email reminders: a CronJob starts a short-lived pod on a schedule. The pod
+# sends the reminders that are due and exits (see app_reminder/reminder.py).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-reminder
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    app.kubernetes.io/component: reminder
+spec:
+  schedule: {{ .Values.reminder.schedule | quote }}
+  # If a run is still going when the next one is due, skip the new one.
+  concurrencyPolicy: Forbid
+  # A run that could not start within 2 minutes of its time is dropped, not queued.
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # No retries inside one run: the next scheduled run is the retry.
+      backoffLimit: 0
+      activeDeadlineSeconds: 300
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            {{- include "platform.labels" . | nindent 12 }}
+            app.kubernetes.io/component: reminder
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: reminder
+              image: "{{ .Values.reminder.image.repository }}:{{ .Values.reminder.image.tag }}"
+              imagePullPolicy: {{ .Values.imagePullPolicy }}
+              env:
+                - name: DB_HOST
+                  value: {{ .Release.Name }}-postgres
+                - name: DB_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.database.existingSecret }}
+                      key: POSTGRES_DB
+                # Its own restricted role, not the owner account (see migration 002).
+                - name: DB_USER
+                  value: reminder_worker
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.reminder.dbExistingSecret }}
+                      key: REMINDER_DB_PASSWORD
+                - name: SMTP_HOST
+                  value: {{ default (printf "%s-mailpit" .Release.Name) .Values.reminder.smtp.host | quote }}
+                - name: SMTP_PORT
+                  value: {{ .Values.reminder.smtp.port | quote }}
+                - name: SMTP_STARTTLS
+                  value: {{ ternary "1" "0" .Values.reminder.smtp.starttls | quote }}
+                {{- if .Values.reminder.smtp.credentialsSecret }}
+                - name: SMTP_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.reminder.smtp.credentialsSecret }}
+                      key: SMTP_USER
+                - name: SMTP_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.reminder.smtp.credentialsSecret }}
+                      key: SMTP_PASSWORD
+                {{- end }}
+                - name: MAIL_FROM
+                  value: {{ .Values.reminder.mailFrom | quote }}
+                - name: REMINDER_HOURS
+                  value: {{ .Values.reminder.hours | quote }}
+                - name: REMINDER_TZ
+                  value: {{ .Values.reminder.timezone | quote }}
+              resources:
+                {{- toYaml .Values.reminder.resources | nindent 16 }}
+              securityContext:
+                {{- include "platform.containerSecurity" . | nindent 16 }}
+{{- if .Values.mailpit.enabled }}
+---
+# A fake mail server for local testing: it accepts every email and shows it in a
+# web page instead of delivering it. Never enable it in production.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-mailpit
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mailpit
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "platform.selector" (dict "ctx" . "component" "mailpit") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "platform.labels" . | nindent 8 }}
+        app.kubernetes.io/component: mailpit
+    spec:
+      containers:
+        - name: mailpit
+          image: {{ .Values.mailpit.image | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: smtp
+              containerPort: 1025
+            - name: http
+              containerPort: 8025
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 100m, memory: 128Mi }
+          securityContext:
+            runAsUser: 10001
+            {{- include "platform.containerSecurity" . | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-mailpit
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mailpit
+spec:
+  selector:
+    {{- include "platform.selector" (dict "ctx" . "component" "mailpit") | nindent 4 }}
+  ports:
+    - name: smtp
+      port: 1025
+      targetPort: smtp
+    - name: http
+      port: 8025
+      targetPort: http
+{{- end }}

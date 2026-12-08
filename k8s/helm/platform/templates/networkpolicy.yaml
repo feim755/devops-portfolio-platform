@@ -1,5 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
-# PostgreSQL accepts connections only from the auth, data and booking services.
+# PostgreSQL accepts connections only from the auth, data and booking services
+# and from the reminder job.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -17,7 +18,7 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/component
                 operator: In
-                values: ["auth", "data", "booking"]
+                values: ["auth", "data", "booking", "reminder"]
               - key: app.kubernetes.io/instance
                 operator: In
                 values: ["{{ .Release.Name }}"]

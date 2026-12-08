@@ -7,7 +7,8 @@ account. The service itself only ever connects as the restricted role
 "booking_app".
 
 Environment: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD (owner account)
-             BOOKING_DB_PASSWORD (password to give the role "booking_app")
+             BOOKING_DB_PASSWORD  (password to give the role "booking_app")
+             REMINDER_DB_PASSWORD (password to give the role "reminder_worker")
 """
 
 import os
@@ -20,7 +21,7 @@ MIGRATIONS = pathlib.Path(__file__).parent / "migrations"
 LOCK_ID = 727002
 
 
-def migrate(conn, app_password=None):
+def migrate(conn, app_password=None, reminder_password=None):
     """Apply the pending migrations and return their names."""
     applied = []
     with conn.cursor() as cur:
@@ -41,11 +42,12 @@ def migrate(conn, app_password=None):
                 cur.execute("INSERT INTO schema_migrations (version) VALUES (%s)", (path.name,))
                 conn.commit()  # one transaction per file: all of it or nothing
                 applied.append(path.name)
-            if app_password:
-                cur.execute(
-                    sql.SQL("ALTER ROLE booking_app WITH PASSWORD {}").format(sql.Literal(app_password))
-                )
-                conn.commit()
+            for role, password in (("booking_app", app_password), ("reminder_worker", reminder_password)):
+                if password:
+                    cur.execute(
+                        sql.SQL("ALTER ROLE {} WITH PASSWORD {}").format(sql.Identifier(role), sql.Literal(password))
+                    )
+                    conn.commit()
         except Exception:
             conn.rollback()
             raise
@@ -65,7 +67,7 @@ def main():
         connect_timeout=5,
     )
     try:
-        applied = migrate(conn, os.getenv("BOOKING_DB_PASSWORD"))
+        applied = migrate(conn, os.getenv("BOOKING_DB_PASSWORD"), os.getenv("REMINDER_DB_PASSWORD"))
     finally:
         conn.close()
     print("applied:", ", ".join(applied) if applied else "nothing to do")

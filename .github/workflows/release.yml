@@ -10,6 +10,7 @@ on:
       - "app_auth/**"
       - "app_data/**"
       - "app_booking/**"
+      - "app_reminder/**"
       - ".github/workflows/release.yml"
   pull_request:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - "app_auth/**"
       - "app_data/**"
       - "app_booking/**"
+      - "app_reminder/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
@@ -37,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [auth, data, booking]
+        service: [auth, data, booking, reminder]
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/platform-${{ matrix.service }}
     steps:
@@ -128,6 +130,10 @@ jobs:
           booking:
             image:
               repository: ghcr.io/${OWNER}/platform-booking
+              tag: sha-${GITHUB_SHA}
+          reminder:
+            image:
+              repository: ghcr.io/${OWNER}/platform-reminder
               tag: sha-${GITHUB_SHA}
           EOF
           cat k8s/helm/platform/values-ghcr.yaml
