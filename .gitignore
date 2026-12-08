@@ -7,3 +7,10 @@ postgres_data/
 .venv/
 .pytest_cache/
 .ruff_cache/
+
+# Terraform: local state and provider downloads (the .terraform.lock.hcl file IS committed)
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
