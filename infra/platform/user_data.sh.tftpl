@@ -1,0 +1,12 @@
+#!/bin/bash
+# First-boot script (runs as root, once). Output goes to /var/log/cloud-init-output.log.
+set -euxo pipefail
+
+# k3s: a single-binary Kubernetes. The API certificate also covers the fixed public IP.
+curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable sh -s - server \
+  --write-kubeconfig-mode 644 \
+  --tls-san ${public_ip}
+
+# Wait until the node is ready, so a log line tells us the server is usable.
+until /usr/local/bin/k3s kubectl get nodes 2>/dev/null | grep -q " Ready"; do sleep 5; done
+echo "k3s is ready"
