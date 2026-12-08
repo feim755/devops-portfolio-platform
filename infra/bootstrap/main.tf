@@ -21,9 +21,9 @@ terraform {
 }
 
 variable "region" {
-  description = "AWS region for the state bucket."
+  description = "AWS region for the state bucket. Must be the home region of the AWS project (see infra/README.md)."
   type        = string
-  default     = "eu-central-1"
+  default     = "eu-north-1"
 }
 
 provider "aws" {
