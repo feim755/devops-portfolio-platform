@@ -85,6 +85,8 @@ ingress:
 networkPolicy:
   # Only enforced if the cluster's CNI supports NetworkPolicy.
   enabled: true
+  # Namespace of the ingress controller, the only one allowed to reach the services.
+  ingressNamespace: ingress-nginx
 
 metrics:
   # ServiceMonitor and PrometheusRule are rendered only when the Prometheus

@@ -7,6 +7,10 @@
 ingress:
   className: traefik
 
+networkPolicy:
+  # Traefik runs in kube-system on k3s. Without this the policy blocks it (502 Bad Gateway).
+  ingressNamespace: kube-system
+
 # One copy of each service: the server has little memory. When it is resized
 # (instance_type in infra/platform), raise these back to 2.
 auth:

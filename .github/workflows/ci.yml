@@ -155,6 +155,7 @@ jobs:
             -f k8s/helm/platform/values-ghcr.yaml -f k8s/helm/platform/values-aws.yaml > aws.yaml
           kubeconform -strict -summary -kubernetes-version 1.30.0 aws.yaml
           grep -q "ingressClassName: traefik" aws.yaml
+          grep -q "kubernetes.io/metadata.name: kube-system" aws.yaml
           test "$(grep -c 'replicas: 1$' aws.yaml)" -ge 4
 
       - name: Monitoring objects are rendered when the CRDs exist
