@@ -1,0 +1,3 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Never commit the real file.
+ssh_public_key   = "ssh-ed25519 AAAA... your public key"
+ssh_allowed_cidr = "203.0.113.7/32"
