@@ -144,6 +144,16 @@ How companies are kept apart:
 - Composite foreign keys stop an appointment from pointing at another company's service or customer, and an exclusion constraint prevents double booking.
 - Tests run against a real PostgreSQL in CI, and the smoke test registers two companies and checks that the second sees none of the first one's data.
 
+## Email reminders
+
+A customer with an email address gets a reminder about 24 hours before the appointment.
+
+- **A job, not a service.** `app_reminder/reminder.py` starts, sends what is due and exits. In Kubernetes a **CronJob** starts it every 15 minutes (`k8s/helm/platform/templates/reminder.yaml`); in Compose it runs on demand with `docker compose run --rm reminder`.
+- **No duplicates.** Each appointment has a `reminder_sent_at` column; the job marks an appointment only after the email was accepted by the mail server, one appointment per transaction, with `FOR UPDATE SKIP LOCKED` so two overlapping runs never take the same row. If the process dies exactly between sending and marking, a customer can get the reminder twice (we prefer that to maybe never).
+- **A role of its own.** The job must see all companies, which the normal tenant isolation forbids. It connects as `reminder_worker` (migration `002_reminders.sql`): it can read the three booking tables across companies and write exactly one column (`reminder_sent_at`). It cannot insert, delete or change anything else.
+- **Local testing without real emails.** [Mailpit](https://mailpit.axllent.org) is a fake mail server with a web page. `make mail` (Kubernetes) or http://localhost:8025 (Compose) shows the emails; `make remind` runs the job right now.
+- **Real mail later.** Set `reminder.smtp.host/port/starttls` and `reminder.smtp.credentialsSecret` in the chart values and `mailpit.enabled: false`.
+
 ## Documentation
 
 - [Architecture and decisions](docs/ARCHITECTURE.md): diagrams, the incident drill story, trade-offs and likely interview questions.

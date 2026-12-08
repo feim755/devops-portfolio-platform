@@ -33,6 +33,35 @@ booking:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { cpu: 250m, memory: 128Mi }
 
+reminder:
+  image:
+    repository: platform-reminder
+    tag: dev
+  # Every 15 minutes (cron syntax). Each run reminds customers whose appointment
+  # starts within the next `hours` and who were not reminded yet.
+  schedule: "*/15 * * * *"
+  hours: 24
+  timezone: Europe/Sofia
+  mailFrom: reminders@zapishi.local
+  # Secret with REMINDER_DB_PASSWORD: password of the database role
+  # "reminder_worker" (created by `make secret`).
+  dbExistingSecret: platform-reminder-db
+  smtp:
+    # Empty means "the built-in Mailpit". Set a real server for production.
+    host: ""
+    port: 1025
+    starttls: false
+    # Optional Secret with SMTP_USER and SMTP_PASSWORD (real mail servers only).
+    credentialsSecret: ""
+  resources:
+    requests: { cpu: 25m, memory: 48Mi }
+    limits: { cpu: 250m, memory: 128Mi }
+
+# Fake mail server for local testing (see `make mail`).
+mailpit:
+  enabled: true
+  image: axllent/mailpit:v1.29.6
+
 postgres:
   image:
     repository: postgres

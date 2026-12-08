@@ -56,6 +56,7 @@ services:
       DB_USER: ${POSTGRES_USER}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD}
+      REMINDER_DB_PASSWORD: ${REMINDER_DB_PASSWORD}
     depends_on:
       postgres-db:
         condition: service_healthy
@@ -82,6 +83,40 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+    networks:
+      - app-network
+
+  # Email reminders. Compose has no scheduler, so this runs only when asked:
+  #   docker compose run --rm reminder
+  # (in Kubernetes the same image is started by a CronJob every 15 minutes).
+  reminder:
+    build: ./app_reminder
+    container_name: reminder-job
+    profiles: ["tools"]
+    restart: "no"
+    environment:
+      DB_HOST: postgres-db
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: reminder_worker
+      DB_PASSWORD: ${REMINDER_DB_PASSWORD}
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    depends_on:
+      booking_migrate:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+    networks:
+      - app-network
+
+  # A fake mail server: accepts every email and shows it in a web page at
+  # http://localhost:8025 instead of delivering it.
+  mailpit:
+    image: axllent/mailpit:v1.29.6
+    container_name: mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
     networks:
       - app-network
 

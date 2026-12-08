@@ -47,6 +47,11 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.booking.dbExistingSecret }}
                   key: BOOKING_DB_PASSWORD
+            - name: REMINDER_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.reminder.dbExistingSecret }}
+                  key: REMINDER_DB_PASSWORD
           resources:
             requests: { cpu: 25m, memory: 48Mi }
             limits: { cpu: 250m, memory: 128Mi }

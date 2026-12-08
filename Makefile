@@ -3,11 +3,13 @@ NS      ?= platform
 URL     ?= http://localhost:8080
 INGRESS_NGINX = https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.10.1/deploy/static/provider/kind/deploy.yaml
 
-.PHONY: help up down cluster ingress images secret deploy monitoring traffic chaos-db chaos-stop argocd smoke
+.PHONY: help up down cluster ingress images secret deploy monitoring traffic chaos-db chaos-stop argocd smoke smoke-reminder remind mail
 
 help:
 	@echo "make up          create the kind cluster, ingress, images, secret and deploy the chart"
-	@echo "make smoke       call the API through the ingress"
+	@echo "make smoke       call the API through the ingress (incl. an email reminder)"
+	@echo "make remind      run the reminder job now (instead of waiting for the schedule)"
+	@echo "make mail        open the fake mailbox (Mailpit) at http://localhost:8025"
 	@echo "make monitoring  install Prometheus, Alertmanager and Grafana (kube-prometheus-stack)"
 	@echo "make traffic     send requests for ~2 minutes so the dashboard has data"
 	@echo "make chaos-db    incident drill: stop PostgreSQL (make chaos-stop restores it)"
@@ -28,9 +30,10 @@ images:
 	docker build -t platform-auth:dev ./app_auth
 	docker build -t platform-data:dev ./app_data
 	docker build -t platform-booking:dev ./app_booking
-	kind load docker-image platform-auth:dev platform-data:dev platform-booking:dev --name $(CLUSTER)
+	docker build -t platform-reminder:dev ./app_reminder
+	kind load docker-image platform-auth:dev platform-data:dev platform-booking:dev platform-reminder:dev --name $(CLUSTER)
 
-# Creates the database, token-signing and booking-role Secrets once, with random values.
+# Creates the database, token-signing and database-role Secrets once, with random values.
 # Never stored in git. Run it before deploying a version that needs a new Secret.
 secret:
 	kubectl create namespace $(NS) --dry-run=client -o yaml | kubectl apply -f -
@@ -45,6 +48,9 @@ secret:
 	kubectl -n $(NS) get secret platform-booking-db >/dev/null 2>&1 || \
 		kubectl -n $(NS) create secret generic platform-booking-db \
 			--from-literal=BOOKING_DB_PASSWORD=$$(openssl rand -hex 24)
+	kubectl -n $(NS) get secret platform-reminder-db >/dev/null 2>&1 || \
+		kubectl -n $(NS) create secret generic platform-reminder-db \
+			--from-literal=REMINDER_DB_PASSWORD=$$(openssl rand -hex 24)
 
 deploy:
 	helm upgrade --install platform k8s/helm/platform \
@@ -121,16 +127,47 @@ smoke:
 		echo "a garbage token was accepted"; exit 1; fi; \
 	AUTH="Authorization: Bearer $$TOKEN"; JSON='Content-Type: application/json'; \
 	curl -fsS --retry 15 --retry-delay 3 --retry-connrefused -H "$$AUTH" $(URL)/api/v1/booking/services; echo; \
-	curl -fsS -X POST -H "$$AUTH" -H "$$JSON" -d '{"name":"Haircut","duration_min":30,"price_cents":2500}' $(URL)/api/v1/booking/services; echo; \
+	SVC=$$(curl -fsS -X POST -H "$$AUTH" -H "$$JSON" -d '{"name":"Haircut","duration_min":30,"price_cents":2500}' $(URL)/api/v1/booking/services | python3 -c 'import sys, json; print(json.load(sys.stdin)["id"])'); \
+	echo "service $$SVC created"; \
 	EMAIL2="smoke2-$$(date +%s)@example.com"; \
 	curl -fsS -X POST -H "$$JSON" -d "{\"company\":\"Other Co\",\"email\":\"$$EMAIL2\",\"password\":\"correct-horse-battery\"}" $(URL)/api/v1/auth/register >/dev/null; \
 	TOKEN2=$$(curl -fsS -X POST -H "$$JSON" -d "{\"email\":\"$$EMAIL2\",\"password\":\"correct-horse-battery\"}" $(URL)/api/v1/auth/login | python3 -c 'import sys, json; print(json.load(sys.stdin)["token"])'); \
 	SEEN=$$(curl -fsS -H "Authorization: Bearer $$TOKEN2" $(URL)/api/v1/booking/services); \
 	if [ "$$SEEN" != "[]" ]; then echo "tenant isolation broken, second company sees: $$SEEN"; exit 1; fi; \
 	echo "isolation ok: the second company sees no services"; \
+	$(MAKE) --no-print-directory smoke-reminder TOKEN="$$TOKEN" SVC="$$SVC"; \
 	curl -fsS --retry 15 --retry-delay 3 --retry-connrefused $(URL)/api/v1/data/metrics; echo; \
 	curl -fsS -X POST -H 'Content-Type: application/json' -d '{"name":"k8s-check"}' $(URL)/api/v1/data/items; echo; \
 	curl -fsS $(URL)/api/v1/data/items; echo
+
+# Used by `make smoke`: book an appointment in 3 hours for a customer with an
+# email address, run the reminder job once, and look for the email in Mailpit.
+smoke-reminder:
+	@set -e; \
+	AUTH="Authorization: Bearer $(TOKEN)"; JSON='Content-Type: application/json'; \
+	TO="client-$$(date +%s)@example.com"; \
+	CUST=$$(curl -fsS -X POST -H "$$AUTH" -H "$$JSON" -d "{\"name\":\"Ana\",\"email\":\"$$TO\"}" $(URL)/api/v1/booking/customers | python3 -c 'import sys, json; print(json.load(sys.stdin)["id"])'); \
+	WHEN=$$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=3)).isoformat())'); \
+	curl -fsS -X POST -H "$$AUTH" -H "$$JSON" -d "{\"service_id\":\"$(SVC)\",\"customer_id\":\"$$CUST\",\"starts_at\":\"$$WHEN\"}" $(URL)/api/v1/booking/appointments; echo; \
+	JOB=smoke-remind-$$(date +%s); \
+	kubectl -n $(NS) create job $$JOB --from=cronjob/platform-reminder; \
+	kubectl -n $(NS) wait --for=condition=complete job/$$JOB --timeout=120s || { kubectl -n $(NS) logs job/$$JOB; exit 1; }; \
+	kubectl -n $(NS) logs job/$$JOB; \
+	kubectl get --raw "/api/v1/namespaces/$(NS)/services/platform-mailpit:8025/proxy/api/v1/messages" \
+		| python3 -c "import sys, json; m = json.load(sys.stdin)['messages']; sys.exit(0 if any(a['Address'] == '$$TO' for x in m for a in x['To']) else 1)" \
+		|| { echo "no reminder email for $$TO in Mailpit"; exit 1; }; \
+	echo "reminder ok: the email to $$TO arrived in Mailpit"
+
+# Run the reminder job right now instead of waiting for the schedule.
+remind:
+	@JOB=remind-manual-$$(date +%s); \
+	kubectl -n $(NS) create job $$JOB --from=cronjob/platform-reminder; \
+	kubectl -n $(NS) wait --for=condition=complete job/$$JOB --timeout=120s; \
+	kubectl -n $(NS) logs job/$$JOB
+
+mail:
+	@echo "Fake mailbox: http://localhost:8025   (Ctrl+C to stop)"
+	kubectl -n $(NS) port-forward svc/platform-mailpit 8025:8025
 
 down:
 	kind delete cluster --name $(CLUSTER)

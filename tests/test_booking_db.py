@@ -20,6 +20,7 @@ pytestmark = pytest.mark.skipif(not os.getenv("TEST_DB_HOST"), reason="needs Pos
 
 SECRET = "test-secret-with-more-than-16-chars"
 APP_PASSWORD = "test-app-password-123"
+REMINDER_PASSWORD = "test-reminder-password-123"
 
 
 def admin_args(dbname="postgres"):
@@ -58,8 +59,8 @@ def dbname():
     conn = psycopg2.connect(**admin_args(name))
     try:
         migrate = load_migrate().migrate
-        assert migrate(conn, APP_PASSWORD) == ["001_init.sql"]
-        assert migrate(conn, APP_PASSWORD) == []  # running it again does nothing
+        assert migrate(conn, APP_PASSWORD, REMINDER_PASSWORD) == ["001_init.sql", "002_reminders.sql"]
+        assert migrate(conn, APP_PASSWORD, REMINDER_PASSWORD) == []  # running it again does nothing
     finally:
         conn.close()
     yield name
@@ -107,8 +108,9 @@ class Company:
         assert resp.status_code == 201, resp.get_json()
         return resp.get_json()["id"]
 
-    def customer(self, name="Ana"):
-        resp = self.post("/api/v1/booking/customers", {"name": name, "email": "ana@example.com"})
+    def customer(self, name="Ana", email="ana@example.com"):
+        body = {"name": name} if email is None else {"name": name, "email": email}
+        resp = self.post("/api/v1/booking/customers", body)
         assert resp.status_code == 201, resp.get_json()
         return resp.get_json()["id"]
 
@@ -268,3 +270,164 @@ def test_health_and_ready(booking):
     client = booking.app.test_client()
     assert client.get("/health").status_code == 200
     assert client.get("/ready").status_code == 200
+
+
+# ------------------------------------------------------------ email reminders
+
+
+def load_reminder():
+    spec = importlib.util.spec_from_file_location("reminder_job", ROOT / "app_reminder" / "reminder.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def reminder():
+    return load_reminder()
+
+
+@pytest.fixture
+def worker(dbname):
+    """A connection as the reminder_worker role, like the CronJob has."""
+    conn = psycopg2.connect(**{**app_args(dbname), "user": "reminder_worker", "password": REMINDER_PASSWORD})
+    yield conn
+    conn.close()
+
+
+def hours_from_now(hours):
+    return (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=hours)).isoformat()
+
+
+def run_job(reminder, worker, fail_for=(), **kwargs):
+    """Run the job with a fake mailbox. Returns (sent, failed, recipients)."""
+    outbox = []
+
+    def send(msg):
+        if msg["To"] in fail_for:
+            raise ConnectionError("smtp server is down")
+        outbox.append(msg)
+
+    sent, failed = reminder.send_due(worker, send, **kwargs)
+    return sent, failed, [m["To"] for m in outbox], outbox
+
+
+def test_reminders_go_to_every_company_and_only_once(reminder, worker, salon, garage):
+    a, b = f"{uuid.uuid4().hex[:8]}@salon.test", f"{uuid.uuid4().hex[:8]}@garage.test"
+    assert salon.book(salon.service(), salon.customer(email=a), hours_from_now(5)).status_code == 201
+    assert garage.book(garage.service("Oil change"), garage.customer("Ivan", email=b), hours_from_now(6)).status_code == 201
+
+    _, failed, to, outbox = run_job(reminder, worker)
+    assert failed == 0
+    assert a in to and b in to  # the job sees all companies, which no company can do
+
+    mail = next(m for m in outbox if m["To"] == a)
+    assert "Haircut" in mail["Subject"]
+    assert "Haircut" in mail.get_content()
+
+    # Second run: everything was marked, nobody gets the same reminder again.
+    _, _, to_again, _ = run_job(reminder, worker)
+    assert a not in to_again and b not in to_again
+
+
+def test_only_the_right_appointments_are_reminded(reminder, worker, dbname, salon):
+    ok, too_far, cancelled, no_email, past = (f"{n}-{uuid.uuid4().hex[:6]}@salon.test" for n in
+                                              ("ok", "far", "cancelled", "none", "past"))
+    service = salon.service(minutes=15)
+    salon.book(service, salon.customer("Ok", ok), hours_from_now(3))
+    salon.book(service, salon.customer("Far", too_far), hours_from_now(30))
+    gone = salon.book(service, salon.customer("Gone", cancelled), hours_from_now(4)).get_json()
+    assert salon.post(f"/api/v1/booking/appointments/{gone['id']}/cancel").status_code == 200
+    salon.book(service, salon.customer("Nobody", None), hours_from_now(7))
+    salon.book(service, salon.customer("Past", past), hours_from_now(-5))
+
+    _, _, to, _ = run_job(reminder, worker)
+    assert ok in to
+    assert too_far not in to  # more than 24 hours away
+    assert cancelled not in to
+    assert no_email not in to
+    assert past not in to  # already happened
+
+
+def test_a_failing_email_is_not_marked_and_does_not_block_the_others(reminder, worker, salon):
+    broken, fine = f"broken-{uuid.uuid4().hex[:6]}@salon.test", f"fine-{uuid.uuid4().hex[:6]}@salon.test"
+    service = salon.service(minutes=15)
+    salon.book(service, salon.customer("Broken", broken), hours_from_now(8))
+    salon.book(service, salon.customer("Fine", fine), hours_from_now(9))
+
+    _, failed, to, _ = run_job(reminder, worker, fail_for={broken})
+    assert failed >= 1
+    assert fine in to and broken not in to
+
+    # The mail server is back: the next run retries the one that failed.
+    _, failed, to, _ = run_job(reminder, worker)
+    assert broken in to and failed == 0
+
+
+def test_two_workers_never_take_the_same_appointment(reminder, dbname, salon):
+    """FOR UPDATE SKIP LOCKED: a row held by one run is skipped by another."""
+    email = f"lock-{uuid.uuid4().hex[:6]}@salon.test"
+    salon.book(salon.service(minutes=15), salon.customer("Lock", email), hours_from_now(10))
+    args = {**app_args(dbname), "user": "reminder_worker", "password": REMINDER_PASSWORD}
+    first = psycopg2.connect(**args)
+    # If SKIP LOCKED were missing, the second run would wait for the lock: fail fast instead of hanging.
+    second = psycopg2.connect(**args, options="-c lock_timeout=3000")
+    try:
+        seen = []
+        # The first run is "in the middle of sending" (row locked, not committed yet).
+        while True:
+            cur = first.cursor()
+            cur.execute(reminder.DUE_SQL, (24, []))
+            row = cur.fetchone()
+            if row is None or row[4] == email:
+                break
+            cur.execute(reminder.MARK_SQL, (row[1], row[0]))
+            first.commit()
+        assert row is not None and row[4] == email  # the first run holds our row
+        _, _, to, _ = run_job(reminder, second)
+        seen.extend(to)
+        assert email not in seen  # the second run skipped it instead of waiting or duplicating
+        first.rollback()
+    finally:
+        first.close()
+        second.close()
+
+
+def test_reminder_role_has_only_the_rights_it_needs(dbname, worker, salon):
+    cur = worker.cursor()
+    cur.execute("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'reminder_worker'")
+    assert cur.fetchone() == (False, False)
+    booked = salon.book(salon.service(), salon.customer(), hours_from_now(2)).get_json()
+
+    for statement in (
+        "UPDATE appointments SET status = 'cancelled'",  # only reminder_sent_at is writable
+        "UPDATE appointments SET starts_at = now()",
+        "UPDATE customers SET email = 'x@y.z'",
+        "DELETE FROM appointments",
+        "INSERT INTO services (tenant_id, name, duration_min, price_cents) VALUES (gen_random_uuid(), 'x', 30, 0)",
+        "ALTER TABLE appointments DISABLE ROW LEVEL SECURITY",
+    ):
+        with pytest.raises(pg_errors.InsufficientPrivilege):
+            cur.execute(statement)
+        worker.rollback()
+
+    # It reads across companies, which is the whole point of this role...
+    cur.execute("SELECT count(*) FROM appointments WHERE id = %s", (booked["id"],))
+    assert cur.fetchone()[0] == 1
+    # ...but the normal application role still sees nothing without a company.
+    conn = psycopg2.connect(**app_args(dbname))
+    c2 = conn.cursor()
+    c2.execute("SELECT count(*) FROM appointments")
+    assert c2.fetchone()[0] == 0
+    conn.close()
+
+
+def test_message_cannot_be_hijacked_through_header_injection(reminder):
+    import zoneinfo
+
+    msg = reminder.build_message(
+        "from@zapishi.test", "ana@example.com", "Ana", "Cut\nBcc: attacker@evil.test",
+        datetime.datetime(2026, 12, 10, 8, 0, tzinfo=datetime.timezone.utc), zoneinfo.ZoneInfo("Europe/Sofia"))
+    assert msg["Bcc"] is None
+    assert "\n" not in msg["Subject"]
+    assert "10.12.2026 в 10:00" in msg["Subject"]  # shown in the business time zone (UTC+2 in winter)
