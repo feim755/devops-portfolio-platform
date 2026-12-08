@@ -1,15 +1,17 @@
 CLUSTER ?= platform
 NS      ?= platform
 URL     ?= http://localhost:8080
+AWS_CONTEXT ?= zapishi
 INGRESS_NGINX = https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.10.1/deploy/static/provider/kind/deploy.yaml
 
-.PHONY: help up down cluster ingress images secret deploy monitoring traffic chaos-db chaos-stop argocd smoke smoke-reminder remind mail
+.PHONY: help up down cluster ingress images secret deploy aws-check aws-deploy monitoring traffic chaos-db chaos-stop argocd smoke smoke-reminder remind mail
 
 help:
 	@echo "make up          create the kind cluster, ingress, images, secret and deploy the chart"
 	@echo "make smoke       call the API through the ingress (incl. an email reminder)"
 	@echo "make remind      run the reminder job now (instead of waiting for the schedule)"
 	@echo "make mail        open the fake mailbox (Mailpit) at http://localhost:8025"
+	@echo "make aws-deploy  deploy to the AWS server (needs the SSH tunnel and KUBECONFIG, see infra/README.md)"
 	@echo "make monitoring  install Prometheus, Alertmanager and Grafana (kube-prometheus-stack)"
 	@echo "make traffic     send requests for ~2 minutes so the dashboard has data"
 	@echo "make chaos-db    incident drill: stop PostgreSQL (make chaos-stop restores it)"
@@ -55,6 +57,19 @@ secret:
 deploy:
 	helm upgrade --install platform k8s/helm/platform \
 		--namespace $(NS) --wait --timeout 3m $(HELM_ARGS)
+
+# Refuses to continue unless kubectl points at the AWS server. Secrets and deploys go to
+# whatever cluster kubectl currently uses, and mixing up two clusters is an easy mistake.
+aws-check:
+	@test "$$(kubectl config current-context 2>/dev/null)" = "$(AWS_CONTEXT)" || { \
+		echo "kubectl points to '$$(kubectl config current-context 2>/dev/null)', not '$(AWS_CONTEXT)'."; \
+		echo "Open the SSH tunnel in another window, then run: export KUBECONFIG=~/.kube/zapishi-k3s.yaml"; \
+		exit 1; }
+	@kubectl get nodes >/dev/null || { echo "The cluster does not answer: is the SSH tunnel open?"; exit 1; }
+
+# Deploys the images published by CI (values-ghcr.yaml) to the AWS server.
+aws-deploy: aws-check secret
+	$(MAKE) --no-print-directory deploy HELM_ARGS="-f k8s/helm/platform/values-ghcr.yaml -f k8s/helm/platform/values-aws.yaml"
 
 # Prometheus, Alertmanager and Grafana. The control-plane scrapers and node
 # exporter are disabled because they do not work (or only add noise) on kind.
