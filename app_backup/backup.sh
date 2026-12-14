@@ -23,6 +23,7 @@ DB_PORT="${DB_PORT:-5432}"
 BACKUP_PREFIX="${BACKUP_PREFIX:-postgres}"
 BACKUP_DIR="${BACKUP_DIR:-/backup}"
 
+mkdir -p "$BACKUP_DIR"
 stamp="$(date -u +%Y-%m-%dT%H-%M-%SZ)"
 file="${BACKUP_DIR}/${DB_NAME}-${stamp}.dump"
 key="${BACKUP_PREFIX}/${DB_NAME}-${stamp}.dump"
