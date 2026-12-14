@@ -52,7 +52,10 @@ terraform apply
 
 SSH is open only to your current IP. If your IP changes, update `ssh_allowed_cidr` and apply again.
 The Kubernetes API is not exposed; use the `kubectl_tunnel_command` output.
-Cost: roughly 18 USD per month with the server running 24/7 (compute, public IPv4, disk).
+Cost: roughly 30 USD per month with the default `t4g.medium` running 24/7 (compute, public IPv4, disk); about 18 USD with `t4g.small`. These are approximate: check the current prices on the AWS pricing pages.
+Why medium: k3s and the platform use about 1.2 GiB of the 2 GiB of a `t4g.small`, which leaves no room for monitoring and logs.
+
+**Resizing a running server.** Change `instance_type` and run `terraform apply`. Terraform stops the server, changes its size and starts it again (about 2 minutes of downtime; the Elastic IP, disk and data stay). Afterwards reopen the SSH tunnel.
 `terraform destroy` removes everything in this directory (not the state bucket).
 
 ## Database backups
