@@ -2,16 +2,20 @@
 auth:
   image:
     repository: ghcr.io/feim755/platform-auth
-    tag: sha-ed55252cd0cff4d7087cd4cc4f4fce64f3d687b1
+    tag: sha-d6262a56cae1b3cbe20bf6840900828bdb3141d3
 data:
   image:
     repository: ghcr.io/feim755/platform-data
-    tag: sha-ed55252cd0cff4d7087cd4cc4f4fce64f3d687b1
+    tag: sha-d6262a56cae1b3cbe20bf6840900828bdb3141d3
 booking:
   image:
     repository: ghcr.io/feim755/platform-booking
-    tag: sha-ed55252cd0cff4d7087cd4cc4f4fce64f3d687b1
+    tag: sha-d6262a56cae1b3cbe20bf6840900828bdb3141d3
 reminder:
   image:
     repository: ghcr.io/feim755/platform-reminder
-    tag: sha-ed55252cd0cff4d7087cd4cc4f4fce64f3d687b1
+    tag: sha-d6262a56cae1b3cbe20bf6840900828bdb3141d3
+backup:
+  image:
+    repository: ghcr.io/feim755/platform-backup
+    tag: sha-d6262a56cae1b3cbe20bf6840900828bdb3141d3
