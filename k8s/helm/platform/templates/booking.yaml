@@ -52,6 +52,14 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.reminder.dbExistingSecret }}
                   key: REMINDER_DB_PASSWORD
+            - name: BACKUP_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.backup.dbExistingSecret }}
+                  key: BACKUP_DB_PASSWORD
+                  # A cluster without this Secret still starts; the backup role then has no
+                  # password and nobody can log in with it. `make secret` creates it.
+                  optional: true
           resources:
             requests: { cpu: 25m, memory: 48Mi }
             limits: { cpu: 250m, memory: 128Mi }

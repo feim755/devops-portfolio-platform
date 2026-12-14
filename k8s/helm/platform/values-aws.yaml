@@ -24,6 +24,11 @@ postgres:
   # k3s stores volumes on the server disk (20 GB) through its local-path provisioner.
   storage: 5Gi
 
+# Daily database backup into the bucket that infra/platform creates (30 days kept).
+backup:
+  enabled: true
+  bucket: zapishi-backups-730342145466-eu-north-1
+
 # No Prometheus on this server yet (it needs more memory).
 metrics:
   dashboard:

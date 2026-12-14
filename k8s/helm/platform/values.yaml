@@ -57,6 +57,24 @@ reminder:
     requests: { cpu: 25m, memory: 48Mi }
     limits: { cpu: 250m, memory: 128Mi }
 
+# Daily PostgreSQL backup to S3 (a CronJob, see templates/backup.yaml). Off by default:
+# it needs a bucket, which only exists on AWS (values-aws.yaml switches it on).
+backup:
+  enabled: false
+  image:
+    repository: platform-backup
+    tag: dev
+  # Every day at 02:17 UTC (cron syntax).
+  schedule: "17 2 * * *"
+  bucket: ""
+  prefix: postgres
+  region: eu-north-1
+  # Secret with BACKUP_DB_PASSWORD: password of the database role "backup_worker".
+  dbExistingSecret: platform-backup-db
+  resources:
+    requests: { cpu: 25m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 256Mi }
+
 # Fake mail server for local testing (see `make mail`).
 mailpit:
   enabled: true

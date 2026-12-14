@@ -1,0 +1,71 @@
+{{- if .Values.backup.enabled }}
+# Database backups: a CronJob starts a short-lived pod on a schedule. The pod dumps
+# PostgreSQL with its own read-only role (migration 003) and uploads the dump to S3
+# (see app_backup/backup.sh). The S3 permission comes from the server's IAM role,
+# which may only ADD files, never read or delete them.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-backup
+  labels:
+    {{- include "platform.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  # A run that could not start within 10 minutes of its time is dropped, not queued.
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            {{- include "platform.labels" . | nindent 12 }}
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: backup
+              image: "{{ .Values.backup.image.repository }}:{{ .Values.backup.image.tag }}"
+              imagePullPolicy: {{ .Values.imagePullPolicy }}
+              env:
+                - name: DB_HOST
+                  value: {{ .Release.Name }}-postgres
+                - name: DB_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.database.existingSecret }}
+                      key: POSTGRES_DB
+                # Its own read-only role, not the owner account (see migration 003).
+                - name: DB_USER
+                  value: backup_worker
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.backup.dbExistingSecret }}
+                      key: BACKUP_DB_PASSWORD
+                - name: BACKUP_BUCKET
+                  value: {{ required "backup.bucket is required when backup.enabled is true" .Values.backup.bucket | quote }}
+                - name: BACKUP_PREFIX
+                  value: {{ .Values.backup.prefix | quote }}
+                - name: AWS_DEFAULT_REGION
+                  value: {{ .Values.backup.region | quote }}
+              volumeMounts:
+                - name: scratch
+                  mountPath: /backup
+              resources:
+                {{- toYaml .Values.backup.resources | nindent 16 }}
+              securityContext:
+                {{- include "platform.containerSecurity" . | nindent 16 }}
+          volumes:
+            # Where the dump is written before the upload. The size limit stops a runaway
+            # dump from filling the server disk.
+            - name: scratch
+              emptyDir:
+                sizeLimit: 1Gi
+{{- end }}
