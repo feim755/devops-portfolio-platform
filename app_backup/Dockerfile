@@ -1,5 +1,5 @@
 # The same PostgreSQL version as the database (pg_dump must not be older than the server).
-FROM postgres:15-alpine
+FROM postgres:19-alpine
 # gosu comes with the official image (it switches users at start-up), a job that already
 # runs as a fixed user does not need it, and its old Go runtime has a known critical CVE.
 RUN apk add --no-cache aws-cli && rm -f /usr/local/bin/gosu
