@@ -40,9 +40,9 @@ variable "region" {
 }
 
 variable "instance_type" {
-  description = "Server size. t4g.small = 2 vCPU, 2 GiB, arm64. Change it and apply to resize."
+  description = "Server size. t4g.small = 2 vCPU, 2 GiB; t4g.medium = 2 vCPU, 4 GiB (both arm64). Change it and apply to resize."
   type        = string
-  default     = "t4g.small"
+  default     = "t4g.medium"
 }
 
 variable "disk_gb" {
