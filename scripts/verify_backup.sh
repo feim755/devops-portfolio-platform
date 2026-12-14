@@ -43,8 +43,13 @@ done
 docker exec "$container" pg_isready -U postgres > /dev/null
 
 # The dump refers to the application roles (policies and grants are made for them).
-docker exec "$container" psql -U postgres -v ON_ERROR_STOP=1 -q -c \
-  "CREATE ROLE booking_app; CREATE ROLE reminder_worker; CREATE ROLE backup_worker; CREATE DATABASE restore_test;"
+# One -c per statement: several statements in one -c run in a single transaction,
+# and CREATE DATABASE cannot run inside a transaction.
+docker exec "$container" psql -U postgres -v ON_ERROR_STOP=1 -q \
+  -c "CREATE ROLE booking_app" \
+  -c "CREATE ROLE reminder_worker" \
+  -c "CREATE ROLE backup_worker" \
+  -c "CREATE DATABASE restore_test"
 docker cp "${workdir}/backup.dump" "${container}:/tmp/backup.dump"
 
 echo "restoring ..."
