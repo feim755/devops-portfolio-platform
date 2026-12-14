@@ -55,6 +55,20 @@ The Kubernetes API is not exposed; use the `kubectl_tunnel_command` output.
 Cost: roughly 18 USD per month with the server running 24/7 (compute, public IPv4, disk).
 `terraform destroy` removes everything in this directory (not the state bucket).
 
+## Database backups
+
+`terraform apply` in `infra/platform` also creates the backup bucket (`zapishi-backups-<account>-<region>`, private, versioned, encrypted, backups deleted after 30 days) and an IAM role for the server that may only **add** files to it. The role is reachable from pods because the metadata hop limit is 2, so the role is deliberately tiny.
+
+After the first apply the server needs no key for S3. Then, from the platform repo with the tunnel open:
+
+```bash
+make aws-deploy       # the CronJob appears (only after the images were built by the release workflow)
+make backup-now       # run one backup right now
+make backup-verify    # download it with your own credentials and test-restore it in Docker
+```
+
+The bucket is not removed by `terraform destroy` while it holds backups (on purpose).
+
 ## Deploying the platform to the server
 
 ```bash

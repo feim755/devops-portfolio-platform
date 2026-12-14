@@ -57,6 +57,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD}
       REMINDER_DB_PASSWORD: ${REMINDER_DB_PASSWORD}
+      BACKUP_DB_PASSWORD: ${BACKUP_DB_PASSWORD}
     depends_on:
       postgres-db:
         condition: service_healthy

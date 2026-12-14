@@ -4,7 +4,7 @@ URL     ?= http://localhost:8080
 AWS_CONTEXT ?= zapishi
 INGRESS_NGINX = https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.10.1/deploy/static/provider/kind/deploy.yaml
 
-.PHONY: help up down cluster ingress images secret deploy aws-check aws-deploy monitoring traffic chaos-db chaos-stop argocd smoke smoke-reminder remind mail
+.PHONY: help up down cluster ingress images secret deploy aws-check aws-deploy backup-now backup-verify monitoring traffic chaos-db chaos-stop argocd smoke smoke-reminder remind mail
 
 help:
 	@echo "make up          create the kind cluster, ingress, images, secret and deploy the chart"
@@ -12,6 +12,8 @@ help:
 	@echo "make remind      run the reminder job now (instead of waiting for the schedule)"
 	@echo "make mail        open the fake mailbox (Mailpit) at http://localhost:8025"
 	@echo "make aws-deploy  deploy to the AWS server (needs the SSH tunnel and KUBECONFIG, see infra/README.md)"
+	@echo "make backup-now  AWS: run the database backup now (instead of waiting for 02:17 UTC)"
+	@echo "make backup-verify AWS: download the newest backup and test-restore it on this Mac (needs Docker)"
 	@echo "make monitoring  install Prometheus, Alertmanager and Grafana (kube-prometheus-stack)"
 	@echo "make traffic     send requests for ~2 minutes so the dashboard has data"
 	@echo "make chaos-db    incident drill: stop PostgreSQL (make chaos-stop restores it)"
@@ -33,7 +35,8 @@ images:
 	docker build -t platform-data:dev ./app_data
 	docker build -t platform-booking:dev ./app_booking
 	docker build -t platform-reminder:dev ./app_reminder
-	kind load docker-image platform-auth:dev platform-data:dev platform-booking:dev platform-reminder:dev --name $(CLUSTER)
+	docker build -t platform-backup:dev ./app_backup
+	kind load docker-image platform-auth:dev platform-data:dev platform-booking:dev platform-reminder:dev platform-backup:dev --name $(CLUSTER)
 
 # Creates the database, token-signing and database-role Secrets once, with random values.
 # Never stored in git. Run it before deploying a version that needs a new Secret.
@@ -53,6 +56,9 @@ secret:
 	kubectl -n $(NS) get secret platform-reminder-db >/dev/null 2>&1 || \
 		kubectl -n $(NS) create secret generic platform-reminder-db \
 			--from-literal=REMINDER_DB_PASSWORD=$$(openssl rand -hex 24)
+	kubectl -n $(NS) get secret platform-backup-db >/dev/null 2>&1 || \
+		kubectl -n $(NS) create secret generic platform-backup-db \
+			--from-literal=BACKUP_DB_PASSWORD=$$(openssl rand -hex 24)
 
 deploy:
 	helm upgrade --install platform k8s/helm/platform \
@@ -70,6 +76,18 @@ aws-check:
 # Deploys the images published by CI (values-ghcr.yaml) to the AWS server.
 aws-deploy: aws-check secret
 	$(MAKE) --no-print-directory deploy HELM_ARGS="-f k8s/helm/platform/values-ghcr.yaml -f k8s/helm/platform/values-aws.yaml"
+
+# Runs the backup job right now (on the AWS server) and shows its log.
+backup-now: aws-check
+	@job=backup-manual-$$(date +%s); \
+	kubectl -n $(NS) create job $$job --from=cronjob/platform-backup && \
+	kubectl -n $(NS) wait --for=condition=complete job/$$job --timeout=300s; \
+	status=$$?; kubectl -n $(NS) logs job/$$job; exit $$status
+
+# Downloads the newest backup from S3 and restores it into a throw-away PostgreSQL in
+# Docker on this Mac: a backup nobody has restored is only a hope.
+backup-verify:
+	./scripts/verify_backup.sh
 
 # Prometheus, Alertmanager and Grafana. The control-plane scrapers and node
 # exporter are disabled because they do not work (or only add noise) on kind.

@@ -44,6 +44,9 @@ jobs:
       - name: Lint
         run: ruff check .
 
+      - name: Lint shell scripts
+        run: shellcheck app_backup/backup.sh scripts/verify_backup.sh
+
       - name: Unit tests
         run: pytest -q tests
 
@@ -113,6 +116,28 @@ jobs:
             -d '{"name":"ci-check"}' http://localhost/api/v1/data/items
           curl -fsS http://localhost/api/v1/data/items
 
+      - name: Backup job makes a restorable dump
+        run: |
+          set -a; . ./.env; set +a
+          docker build -t platform-backup:ci app_backup
+          docker run --rm --entrypoint aws platform-backup:ci --version
+          net="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' postgres-db)"
+          # S3 is replaced by a stub that only keeps the uploaded file: the real script,
+          # the real pg_dump and the restricted backup_worker role are what is tested.
+          printf '#!/bin/sh\necho "aws $*"\ncp "$3" /tmp/uploaded.dump\n' > aws-stub
+          chmod 755 aws-stub
+          out="$(docker run --rm --network "$net" \
+            -v "$PWD/aws-stub:/usr/local/bin/aws:ro" \
+            -e DB_HOST=postgres-db -e DB_NAME="$POSTGRES_DB" -e DB_USER=backup_worker \
+            -e DB_PASSWORD="$BACKUP_DB_PASSWORD" -e BACKUP_BUCKET=ci-bucket platform-backup:ci)"
+          echo "$out"
+          echo "$out" | grep -q "backup ok: s3://ci-bucket/postgres/"
+          # A wrong password must fail the job, not upload an empty file
+          if docker run --rm --network "$net" -e DB_HOST=postgres-db -e DB_NAME="$POSTGRES_DB" \
+            -e DB_USER=backup_worker -e DB_PASSWORD=wrong -e BACKUP_BUCKET=ci-bucket platform-backup:ci; then
+            echo "the backup job succeeded with a wrong password"; exit 1
+          fi
+
       - name: Show logs on failure
         if: failure()
         run: docker compose logs --no-color
@@ -156,6 +181,12 @@ jobs:
           kubeconform -strict -summary -kubernetes-version 1.30.0 aws.yaml
           grep -q "ingressClassName: traefik" aws.yaml
           grep -q "kubernetes.io/metadata.name: kube-system" aws.yaml
+          # The daily database backup must be switched on, with its bucket, on the AWS server
+          grep -q "name: platform-backup$" aws.yaml
+          grep -q "value: \"zapishi-backups-" aws.yaml
+          # ...and must not exist in the default (local) install, which has no bucket
+          helm template platform k8s/helm/platform > default.yaml
+          if grep -q "name: platform-backup$" default.yaml; then echo "backup CronJob rendered without a bucket"; exit 1; fi
           test "$(grep -c 'replicas: 1$' aws.yaml)" -ge 4
 
       - name: Monitoring objects are rendered when the CRDs exist

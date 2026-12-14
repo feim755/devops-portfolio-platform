@@ -8,6 +8,8 @@ Skipped unless TEST_DB_HOST is set. Locally:
 import datetime
 import importlib.util
 import os
+import shutil
+import subprocess
 import uuid
 
 import jwt
@@ -21,6 +23,7 @@ pytestmark = pytest.mark.skipif(not os.getenv("TEST_DB_HOST"), reason="needs Pos
 SECRET = "test-secret-with-more-than-16-chars"
 APP_PASSWORD = "test-app-password-123"
 REMINDER_PASSWORD = "test-reminder-password-123"
+BACKUP_PASSWORD = "test-backup-password-123"
 
 
 def admin_args(dbname="postgres"):
@@ -59,8 +62,13 @@ def dbname():
     conn = psycopg2.connect(**admin_args(name))
     try:
         migrate = load_migrate().migrate
-        assert migrate(conn, APP_PASSWORD, REMINDER_PASSWORD) == ["001_init.sql", "002_reminders.sql"]
-        assert migrate(conn, APP_PASSWORD, REMINDER_PASSWORD) == []  # running it again does nothing
+        assert migrate(conn, APP_PASSWORD, REMINDER_PASSWORD, BACKUP_PASSWORD) == [
+            "001_init.sql",
+            "002_reminders.sql",
+            "003_backup.sql",
+        ]
+        # running it again does nothing
+        assert migrate(conn, APP_PASSWORD, REMINDER_PASSWORD, BACKUP_PASSWORD) == []
     finally:
         conn.close()
     yield name
@@ -431,3 +439,54 @@ def test_message_cannot_be_hijacked_through_header_injection(reminder):
     assert msg["Bcc"] is None
     assert "\n" not in msg["Subject"]
     assert "10.12.2026 в 10:00" in msg["Subject"]  # shown in the business time zone (UTC+2 in winter)
+
+
+# ------------------------------------------------------------------ backups
+
+
+def test_backup_role_can_read_everything_but_change_nothing(dbname, salon, garage):
+    salon.service("Haircut")
+    garage.service("Oil change")
+    args = {**app_args(dbname), "user": "backup_worker", "password": BACKUP_PASSWORD}
+    conn = psycopg2.connect(**args)
+    cur = conn.cursor()
+
+    cur.execute("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'backup_worker'")
+    assert cur.fetchone() == (False, True)  # not a superuser, but it sees every company
+
+    cur.execute("SELECT count(DISTINCT tenant_id) FROM services")
+    assert cur.fetchone()[0] >= 2  # no company has to be selected: the dump must be complete
+
+    for statement in (
+        "INSERT INTO services (tenant_id, name, duration_min, price_cents) VALUES (gen_random_uuid(), 'x', 30, 0)",
+        "UPDATE services SET name = 'x'",
+        "DELETE FROM services",
+        "CREATE TABLE evil (id int)",
+        "ALTER TABLE services DISABLE ROW LEVEL SECURITY",
+    ):
+        with pytest.raises(pg_errors.InsufficientPrivilege):
+            cur.execute(statement)
+        conn.rollback()
+    conn.close()
+
+
+@pytest.mark.skipif(not shutil.which("pg_dump"), reason="needs the pg_dump program")
+def test_backup_script_dump_contains_every_company_and_is_restorable(dbname, salon, garage):
+    """The dump the backup job makes holds the rows of ALL companies, and can be read back."""
+    salon.service("Haircut")
+    garage.service("Oil change")
+    env = {
+        **os.environ,
+        "PGPASSWORD": BACKUP_PASSWORD,
+    }
+    args = app_args(dbname)
+    dump = subprocess.run(
+        ["pg_dump", "--host", args["host"], "--port", str(args["port"]), "--username", "backup_worker",
+         "--format=custom", "--no-owner", dbname],
+        env=env, check=True, capture_output=True,
+    ).stdout
+    assert len(dump) > 1024
+
+    as_sql = subprocess.run(["pg_restore", "-f", "-"], input=dump, check=True, capture_output=True).stdout.decode()
+    assert "Haircut" in as_sql and "Oil change" in as_sql  # rows of both companies
+    assert "003_backup.sql" in as_sql  # the migration history travels with the data

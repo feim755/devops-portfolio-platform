@@ -154,6 +154,16 @@ A customer with an email address gets a reminder about 24 hours before the appoi
 - **Local testing without real emails.** [Mailpit](https://mailpit.axllent.org) is a fake mail server with a web page. `make mail` (Kubernetes) or http://localhost:8025 (Compose) shows the emails; `make remind` runs the job right now.
 - **Real mail later.** Set `reminder.smtp.host/port/starttls` and `reminder.smtp.credentialsSecret` in the chart values and `mailpit.enabled: false`.
 
+## Database backups (AWS)
+
+A CronJob (`k8s/helm/platform/templates/backup.yaml`) dumps PostgreSQL every day at 02:17 UTC and uploads the dump to a private S3 bucket. It is on only in `values-aws.yaml`.
+
+- **A job with a role of its own.** `app_backup/backup.sh` connects as `backup_worker` (migration `003_backup.sql`): it can read every table of every company (a dump must be complete, so it bypasses row-level security) and can change nothing.
+- **Checked before upload.** The dump is read back with `pg_restore --list`; a broken or tiny file is never uploaded.
+- **The server can only add files.** Its IAM role may `s3:PutObject` into `postgres/` of one bucket, nothing else, so someone who breaks into the server cannot read or delete the backups. The bucket is private, versioned, encrypted, HTTPS-only, and S3 deletes backups older than 30 days (Terraform, `infra/platform`).
+- **A backup nobody restored is only a hope.** `make backup-verify` downloads the newest backup with your admin credentials and restores it into a throw-away PostgreSQL in Docker, then prints the row count of every table. `make backup-now` runs a backup immediately.
+- **Not covered yet:** a dump is a daily snapshot, so up to 24 hours of data can be lost (RPO of 24 hours). Point-in-time recovery would need WAL archiving or a managed database (RDS).
+
 ## Documentation
 
 - [Architecture and decisions](docs/ARCHITECTURE.md): diagrams, the incident drill story, trade-offs and likely interview questions.
