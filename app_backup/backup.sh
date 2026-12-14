@@ -33,7 +33,7 @@ export PGPASSWORD="$DB_PASSWORD"
 # A brand-new pod is not let through the cluster's network policy for the first second or two
 # ("connection refused"). Wait for the database instead of failing on the first refusal.
 tries=0
-until pg_isready --host "$DB_HOST" --port "$DB_PORT" --dbname "$DB_NAME" --quiet; do
+until pg_isready --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" --dbname "$DB_NAME" --quiet; do
   tries=$((tries + 1))
   if [ "$tries" -ge 30 ]; then
     echo "the database at ${DB_HOST}:${DB_PORT} is not reachable after 60 seconds" >&2
