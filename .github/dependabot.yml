@@ -40,3 +40,8 @@ updates:
     directory: /app_backup
     schedule:
       interval: weekly
+    ignore:
+      # The backup tool must match the database (PostgreSQL 15, see k8s/helm/platform/values.yaml).
+      # A new major version is a deliberate upgrade of the database, not an automatic one.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
