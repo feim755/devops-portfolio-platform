@@ -4,7 +4,7 @@ URL     ?= http://localhost:8080
 AWS_CONTEXT ?= zapishi
 INGRESS_NGINX = https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.10.1/deploy/static/provider/kind/deploy.yaml
 
-.PHONY: help up down cluster ingress images secret deploy aws-check aws-deploy backup-now backup-verify monitoring traffic chaos-db chaos-stop argocd smoke smoke-reminder remind mail
+.PHONY: help up down cluster ingress images secret deploy aws-check aws-deploy backup-now backup-verify backup-status monitoring traffic chaos-db chaos-stop argocd smoke smoke-reminder remind mail
 
 help:
 	@echo "make up          create the kind cluster, ingress, images, secret and deploy the chart"
@@ -88,6 +88,14 @@ backup-now: aws-check
 # Docker on this Mac: a backup nobody has restored is only a hope.
 backup-verify:
 	./scripts/verify_backup.sh
+
+# The backup watchdog in AWS: the alarm state and the last backups it recorded.
+# OK = a backup arrived in the last 26 hours. Needs your AWS credentials, not kubectl.
+backup-status:
+	@aws cloudwatch describe-alarms --region eu-north-1 --alarm-names zapishi-no-backup-for-26h \
+		--query 'MetricAlarms[].[AlarmName,StateValue]' --output text
+	@aws dynamodb scan --region eu-north-1 --table-name zapishi-backup-history \
+		--query 'Items[].[created_at.S,size_bytes.N,object_key.S]' --output text | sort -r | head -n 7
 
 # Prometheus, Alertmanager and Grafana. The control-plane scrapers and node
 # exporter are disabled because they do not work (or only add noise) on kind.
