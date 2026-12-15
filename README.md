@@ -162,6 +162,7 @@ A CronJob (`k8s/helm/platform/templates/backup.yaml`) dumps PostgreSQL every day
 - **Checked before upload.** The dump is read back with `pg_restore --list`; a broken or tiny file is never uploaded.
 - **The server can only add files.** Its IAM role may `s3:PutObject` into `postgres/` of one bucket, nothing else, so someone who breaks into the server cannot read or delete the backups. The bucket is private, versioned, encrypted, HTTPS-only, and S3 deletes backups older than 30 days (Terraform, `infra/platform`).
 - **A backup nobody restored is only a hope.** `make backup-verify` downloads the newest backup with your admin credentials and restores it into a throw-away PostgreSQL in Docker, then prints the row count of every table. `make backup-now` runs a backup immediately.
+- **Watching the backups:** a Lambda (Python) records every new dump in DynamoDB and sends a CloudWatch metric; the alarm `zapishi-no-backup-for-26h` e-mails you through SNS when none arrives for 26 hours. `make backup-status` shows the alarm and the last backups. Setup is in `infra/README.md`.
 - **Not covered yet:** a dump is a daily snapshot, so up to 24 hours of data can be lost (RPO of 24 hours). Point-in-time recovery would need WAL archiving or a managed database (RDS).
 
 ## Documentation

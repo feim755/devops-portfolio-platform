@@ -72,6 +72,20 @@ make backup-verify    # download it with your own credentials and test-restore i
 
 The bucket is not removed by `terraform destroy` while it holds backups (on purpose).
 
+### Backup watchdog (Lambda, DynamoDB, CloudWatch)
+
+A small Python Lambda (`backup_watchdog/handler.py`) runs every time a new `.dump` file lands in the bucket. It writes one row per backup to a DynamoDB table (the history) and sends a CloudWatch metric. The alarm `zapishi-no-backup-for-26h` fires, and sends an e-mail through SNS, when no backup arrives for 26 hours. At this size everything stays inside the AWS always-free allowances.
+
+To get the e-mail, put your address in `terraform.tfvars` and apply:
+
+```bash
+echo 'alert_email = "you@example.com"' >> terraform.tfvars
+terraform init      # downloads the new "archive" provider and updates .terraform.lock.hcl: commit that file
+terraform apply
+```
+
+AWS sends a confirmation e-mail first: click the link, or nothing is delivered. A brand-new alarm has no data yet, so it goes to `ALARM` at once and flips to `OK` after the first backup; run `make backup-now` right after the apply to see the whole chain work (two e-mails: ALARM, then OK). Check it any time with `make backup-status` (alarm state and the last backups).
+
 ## Deploying the platform to the server
 
 ```bash
