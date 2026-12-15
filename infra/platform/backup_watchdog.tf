@@ -92,6 +92,7 @@ resource "aws_iam_role_policy" "watchdog" {
   policy = data.aws_iam_policy_document.watchdog.json
 }
 
+# 256 MB and 30 s: the first call after a pause (a cold start) took 6.4 s at 128 MB, close to the old 10 s limit.
 resource "aws_lambda_function" "watchdog" {
   function_name    = local.watchdog_name
   role             = aws_iam_role.watchdog.arn
@@ -100,8 +101,8 @@ resource "aws_lambda_function" "watchdog" {
   handler          = "handler.lambda_handler"
   filename         = data.archive_file.watchdog.output_path
   source_code_hash = data.archive_file.watchdog.output_base64sha256
-  timeout          = 10
-  memory_size      = 128
+  timeout          = 30
+  memory_size      = 256
 
   environment {
     variables = {
