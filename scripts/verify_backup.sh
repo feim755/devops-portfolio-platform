@@ -25,8 +25,10 @@ cleanup() {
 trap cleanup EXIT
 
 echo "bucket: s3://${BACKUP_BUCKET}/${PREFIX}/"
+# The file names start with a UTC timestamp, so the last one alphabetically is the newest.
+# (An empty bucket prints "None": handled below.)
 key="$(aws s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix "${PREFIX}/" --region "$REGION" \
-  --query 'sort_by(Contents, &LastModified)[-1].Key' --output text)"
+  --query 'Contents[].Key' --output text | tr '\t' '\n' | sort | tail -n 1)"
 if [ -z "$key" ] || [ "$key" = "None" ]; then
   echo "No backup found yet. Run: make backup-now" >&2
   exit 1
