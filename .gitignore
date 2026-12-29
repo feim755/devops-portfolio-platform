@@ -16,3 +16,6 @@ crash.log
 *.tfvars
 # built by Terraform from backup_watchdog/handler.py
 infra/platform/backup_watchdog.zip
+
+# Python wheels downloaded by hand are never part of the repo
+*.whl
