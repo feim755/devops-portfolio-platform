@@ -163,7 +163,8 @@ The same Helm chart runs on one small AWS server that Terraform creates (`infra/
 - **State:** Terraform keeps its state in a versioned S3 bucket with state locking. CI only runs `terraform fmt` and `validate`; it has no AWS credentials.
 - **Deploy:** `make aws-deploy` installs the images that CI published to GHCR (`values-ghcr.yaml` plus `values-aws.yaml`); `make aws-check` first makes sure `kubectl` points at the AWS cluster and not at a local one.
 - **Backups:** see the next section.
-- **Not done yet:** HTTPS with a domain, monitoring and central logs for the AWS server, and deploying from CI with OIDC instead of from a laptop.
+- **Monitoring:** CloudWatch alarms for the server's health, CPU, memory and disk, and for the backups, all e-mailing through one SNS topic (a small CloudWatch agent reports memory and disk).
+- **Not done yet:** HTTPS with a domain, central logs for the AWS server, and deploying from CI with OIDC instead of from a laptop.
 
 One server is a deliberate trade-off: a managed Kubernetes control plane would cost extra every month and the project is a learning budget. The price is that the server is a single point of failure.
 
@@ -190,4 +191,5 @@ A CronJob (`k8s/helm/platform/templates/backup.yaml`) dumps PostgreSQL every day
 - [x] Stage 4: Terraform and a public AWS deployment (one k3s server, remote state, locked-down access)
 - [x] Stage 5: the booking platform: accounts, multi-tenant booking API with Row-Level Security, email reminders
 - [x] Stage 6: daily database backups to S3, restore check, and a Lambda watchdog with an alarm
-- [ ] Next: HTTPS with a domain, monitoring and logs on AWS, OIDC from CI
+- [x] Stage 7: monitoring of the AWS server with CloudWatch alarms (health, CPU, memory, disk)
+- [ ] Next: HTTPS with a domain, central logs on AWS, OIDC from CI

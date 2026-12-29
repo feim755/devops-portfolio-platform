@@ -96,7 +96,7 @@ backup-verify:
 # The backup watchdog in AWS: the alarm state and the last backups it recorded.
 # OK = a backup arrived in the last 26 hours. Needs your AWS credentials, not kubectl.
 backup-status:
-	@aws cloudwatch describe-alarms --region eu-north-1 --alarm-names zapishi-no-backup-for-26h \
+	@aws --no-cli-pager cloudwatch describe-alarms --region eu-north-1 --alarm-names zapishi-no-backup-for-26h \
 		--query 'MetricAlarms[].[AlarmName,StateValue]' --output text
 	@aws dynamodb scan --region eu-north-1 --table-name zapishi-backup-history \
 		--query 'Items[].[created_at.S,size_bytes.N,object_key.S]' --output text | sort -r | head -n 7
@@ -104,10 +104,10 @@ backup-status:
 # The server monitoring in AWS: the state of every zapishi alarm, and the metrics that the
 # CloudWatch agent on the server has sent (empty until the agent is installed).
 monitor-status:
-	@aws cloudwatch describe-alarms --region eu-north-1 --alarm-name-prefix zapishi- \
+	@aws --no-cli-pager cloudwatch describe-alarms --region eu-north-1 --alarm-name-prefix zapishi- \
 		--query 'MetricAlarms[].[AlarmName,StateValue]' --output text
 	@echo "agent metrics:"
-	@aws cloudwatch list-metrics --region eu-north-1 --namespace Zapishi/Server --output json
+	@aws --no-cli-pager cloudwatch list-metrics --region eu-north-1 --namespace Zapishi/Server --output text
 
 # Installs the CloudWatch agent on the server over SSH (the script checks Amazon's signature).
 cw-agent-install:
