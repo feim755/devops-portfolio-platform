@@ -1,0 +1,22 @@
+{
+  "agent": {
+    "metrics_collection_interval": 300,
+    "run_as_user": "cwagent"
+  },
+  "metrics": {
+    "namespace": "Zapishi/Server",
+    "append_dimensions": {
+      "InstanceId": "${aws:InstanceId}"
+    },
+    "metrics_collected": {
+      "mem": {
+        "measurement": ["mem_available_percent"]
+      },
+      "disk": {
+        "measurement": ["disk_used_percent"],
+        "resources": ["/"],
+        "drop_device": true
+      }
+    }
+  }
+}

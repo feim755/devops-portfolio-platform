@@ -2,9 +2,11 @@ CLUSTER ?= platform
 NS      ?= platform
 URL     ?= http://localhost:8080
 AWS_CONTEXT ?= zapishi
+SSH_KEY ?= $(HOME)/.ssh/zapishi-aws
+SERVER_IP = $(shell terraform -chdir=infra/platform output -raw public_ip)
 INGRESS_NGINX = https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.10.1/deploy/static/provider/kind/deploy.yaml
 
-.PHONY: help up down cluster ingress images secret deploy aws-check aws-deploy backup-now backup-verify backup-status monitoring traffic chaos-db chaos-stop argocd smoke smoke-reminder remind mail
+.PHONY: help up down cluster ingress images secret deploy aws-check aws-deploy backup-now backup-verify backup-status monitor-status cw-agent-install monitoring traffic chaos-db chaos-stop argocd smoke smoke-reminder remind mail
 
 help:
 	@echo "make up          create the kind cluster, ingress, images, secret and deploy the chart"
@@ -14,6 +16,8 @@ help:
 	@echo "make aws-deploy  deploy to the AWS server (needs the SSH tunnel and KUBECONFIG, see infra/README.md)"
 	@echo "make backup-now  AWS: run the database backup now (instead of waiting for 02:17 UTC)"
 	@echo "make backup-verify AWS: download the newest backup and test-restore it on this Mac (needs Docker)"
+	@echo "make monitor-status AWS: the state of all zapishi alarms and the metrics the server agent sends"
+	@echo "make cw-agent-install AWS: install the CloudWatch agent on the server (memory and disk metrics)"
 	@echo "make monitoring  install Prometheus, Alertmanager and Grafana (kube-prometheus-stack)"
 	@echo "make traffic     send requests for ~2 minutes so the dashboard has data"
 	@echo "make chaos-db    incident drill: stop PostgreSQL (make chaos-stop restores it)"
@@ -96,6 +100,19 @@ backup-status:
 		--query 'MetricAlarms[].[AlarmName,StateValue]' --output text
 	@aws dynamodb scan --region eu-north-1 --table-name zapishi-backup-history \
 		--query 'Items[].[created_at.S,size_bytes.N,object_key.S]' --output text | sort -r | head -n 7
+
+# The server monitoring in AWS: the state of every zapishi alarm, and the metrics that the
+# CloudWatch agent on the server has sent (empty until the agent is installed).
+monitor-status:
+	@aws cloudwatch describe-alarms --region eu-north-1 --alarm-name-prefix zapishi- \
+		--query 'MetricAlarms[].[AlarmName,StateValue]' --output text
+	@echo "agent metrics:"
+	@aws cloudwatch list-metrics --region eu-north-1 --namespace Zapishi/Server --output json
+
+# Installs the CloudWatch agent on the server over SSH (the script checks Amazon's signature).
+cw-agent-install:
+	scp -i $(SSH_KEY) infra/platform/cloudwatch-agent.json scripts/install_cloudwatch_agent.sh ubuntu@$(SERVER_IP):/tmp/
+	ssh -i $(SSH_KEY) ubuntu@$(SERVER_IP) 'sudo bash /tmp/install_cloudwatch_agent.sh /tmp/cloudwatch-agent.json'
 
 # Prometheus, Alertmanager and Grafana. The control-plane scrapers and node
 # exporter are disabled because they do not work (or only add noise) on kind.
