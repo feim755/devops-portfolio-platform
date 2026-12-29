@@ -1,8 +1,8 @@
 # Microservices DevOps Platform
 
-A small microservices platform used as a hands-on DevOps project: two Flask services behind an Nginx gateway, PostgreSQL, Prometheus and Grafana, all run with Docker Compose and checked by GitHub Actions on every push.
+A multi-tenant booking platform for small businesses, built as a hands-on DevOps project. Three Flask services (auth, data, booking) and an email reminder job run on PostgreSQL with Row-Level Security. Everything is packaged with Docker and Helm, tested and scanned by GitHub Actions, delivered with ArgoCD, and runs on AWS, created with Terraform.
 
-> **Roadmap:** this repo is being grown in stages into a production-style setup on AWS (Terraform, Kubernetes, GitOps, monitoring, security). See [Roadmap](#roadmap).
+> **Where things are:** the local stack (Docker Compose, kind) is described first, the AWS server in [Running on AWS](#running-on-aws), and the stages in the [Roadmap](#roadmap).
 
 ## Architecture
 
@@ -154,6 +154,19 @@ A customer with an email address gets a reminder about 24 hours before the appoi
 - **Local testing without real emails.** [Mailpit](https://mailpit.axllent.org) is a fake mail server with a web page. `make mail` (Kubernetes) or http://localhost:8025 (Compose) shows the emails; `make remind` runs the job right now.
 - **Real mail later.** Set `reminder.smtp.host/port/starttls` and `reminder.smtp.credentialsSecret` in the chart values and `mailpit.enabled: false`.
 
+## Running on AWS
+
+The same Helm chart runs on one small AWS server that Terraform creates (`infra/`, details in [infra/README.md](infra/README.md)):
+
+- **Server:** EC2 `t4g.small` (arm64, Ubuntu) in Stockholm (`eu-north-1`) running k3s with the Traefik ingress, a fixed Elastic IP, an encrypted disk and IMDSv2.
+- **Access:** SSH is open only from one IP address. The Kubernetes API is not exposed to the internet: `kubectl` reaches it through an SSH tunnel.
+- **State:** Terraform keeps its state in a versioned S3 bucket with state locking. CI only runs `terraform fmt` and `validate`; it has no AWS credentials.
+- **Deploy:** `make aws-deploy` installs the images that CI published to GHCR (`values-ghcr.yaml` plus `values-aws.yaml`); `make aws-check` first makes sure `kubectl` points at the AWS cluster and not at a local one.
+- **Backups:** see the next section.
+- **Not done yet:** HTTPS with a domain, monitoring and central logs for the AWS server, and deploying from CI with OIDC instead of from a laptop.
+
+One server is a deliberate trade-off: a managed Kubernetes control plane would cost extra every month and the project is a learning budget. The price is that the server is a single point of failure.
+
 ## Database backups (AWS)
 
 A CronJob (`k8s/helm/platform/templates/backup.yaml`) dumps PostgreSQL every day at 02:17 UTC and uploads the dump to a private S3 bucket. It is on only in `values-aws.yaml`.
@@ -170,9 +183,11 @@ A CronJob (`k8s/helm/platform/templates/backup.yaml`) dumps PostgreSQL every day
 - [Architecture and decisions](docs/ARCHITECTURE.md): diagrams, the incident drill story, trade-offs and likely interview questions.
 
 ## Roadmap
-
 - [x] Stage 0: cleanup, secrets out of the repo, real DB connection, CI, Grafana
 - [x] Stage 1: Helm chart, local Kubernetes (kind), ArgoCD, Kubernetes e2e test in CI
 - [x] Stage 2: images published to GHCR from CI, Trivy scanning, ArgoCD driven by image tags
 - [x] Stage 3: observability (Prometheus, Grafana dashboard, alerts as code, incident drill)
-- [ ] Stage 4: Terraform + managed Kubernetes in a public cloud, OIDC from CI
+- [x] Stage 4: Terraform and a public AWS deployment (one k3s server, remote state, locked-down access)
+- [x] Stage 5: the booking platform: accounts, multi-tenant booking API with Row-Level Security, email reminders
+- [x] Stage 6: daily database backups to S3, restore check, and a Lambda watchdog with an alarm
+- [ ] Next: HTTPS with a domain, monitoring and logs on AWS, OIDC from CI
