@@ -1,6 +1,6 @@
 # Alarms for the server itself. They use the metrics EC2 reports for free (health checks and
 # CPU) and e-mail through the same SNS topic as the backup alarm. Memory and disk need the
-# CloudWatch agent on the server: see "Server monitoring" in infra/README.md.
+# CloudWatch agent on the server ("Server monitoring" in infra/README.md); their alarms are below.
 
 resource "aws_cloudwatch_metric_alarm" "server_status" {
   alarm_name          = "zapishi-server-status-check"
@@ -53,6 +53,48 @@ resource "aws_cloudwatch_metric_alarm" "server_cpu_credits_charged" {
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.backup_alerts.arn]
   ok_actions          = [aws_sns_topic.backup_alerts.arn]
+}
+
+# Memory and disk come from the CloudWatch agent on the server (cloudwatch-agent.json). The
+# dimensions below are exactly those that `make monitor-status` showed in CloudWatch. If the
+# agent stops, the data stops, and "breaching" turns that silence into an alarm as well.
+resource "aws_cloudwatch_metric_alarm" "server_memory_low" {
+  alarm_name          = "zapishi-server-memory-low"
+  alarm_description   = "Less than 15% of the server's memory is available for 15 minutes (normally about 25%). The server has no swap, so the next step is killed processes. Check: kubectl top pods -A."
+  namespace           = "Zapishi/Server"
+  metric_name         = "mem_available_percent"
+  dimensions          = { InstanceId = aws_instance.server.id }
+  statistic           = "Average"
+  period              = 300
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  threshold           = 15
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+  alarm_actions       = [aws_sns_topic.backup_alerts.arn]
+  ok_actions          = [aws_sns_topic.backup_alerts.arn]
+}
+
+resource "aws_cloudwatch_metric_alarm" "server_disk_high" {
+  alarm_name          = "zapishi-server-disk-high"
+  alarm_description   = "The server's disk is more than 80% full. Check images and logs: sudo crictl images, sudo du -sh /var/lib/rancher /var/log."
+  namespace           = "Zapishi/Server"
+  metric_name         = "disk_used_percent"
+  statistic           = "Average"
+  period              = 300
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  threshold           = 80
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "breaching"
+  alarm_actions       = [aws_sns_topic.backup_alerts.arn]
+  ok_actions          = [aws_sns_topic.backup_alerts.arn]
+
+  dimensions = {
+    InstanceId = aws_instance.server.id
+    path       = "/"
+    fstype     = "ext4"
+  }
 }
 
 # The agent on the server may publish metrics to one namespace and nothing else. Pods can

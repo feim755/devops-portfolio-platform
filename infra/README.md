@@ -62,24 +62,26 @@ Memory: k3s and the platform use about 1.2 GiB of the 2 GiB of a `t4g.small`, so
 
 Two layers, both e-mailing through the same SNS topic as the backup alarm (`zapishi-backup-alerts`):
 
-**1. Built-in EC2 metrics (Terraform only, nothing runs on the server).** `terraform apply` in `infra/platform` creates three alarms:
+**1. The alarms (Terraform).** `terraform apply` in `infra/platform` creates five alarms. The first three use free built-in EC2 metrics; the last two use the metrics of the agent from step 2:
 
 | Alarm | Fires when |
 |---|---|
 | `zapishi-server-status-check` | the EC2 health check fails for 3 minutes, or the server is stopped |
 | `zapishi-server-cpu-high` | CPU above 80% for 15 minutes |
 | `zapishi-server-cpu-credits-charged` | the server used surplus CPU credits that are charged (a `t4g` instance may run above its baseline and pay for it) |
+| `zapishi-server-memory-low` | less than 15% of the memory is available for 15 minutes (normally about 25%; the server has no swap) |
+| `zapishi-server-disk-high` | the disk is more than 80% full |
 
 Stopping the server on purpose (for example to resize it) makes the first alarm fire; that is expected.
 
-**2. Memory and disk (CloudWatch agent on the server).** EC2 does not see inside the machine, so a small agent reports `mem_available_percent` and `disk_used_percent` for `/` every 5 minutes to the namespace `Zapishi/Server`. The server's role may publish to that namespace only. With the SSH key set up:
+**2. The agent for memory and disk (installed on the server).** EC2 does not see inside the machine, so a small agent reports `mem_available_percent` and `disk_used_percent` for `/` every 5 minutes to the namespace `Zapishi/Server`. The server's role may publish to that namespace only. With the SSH key set up:
 
 ```bash
 make cw-agent-install     # downloads the agent, checks Amazon's signature, installs it, starts it
 make monitor-status       # alarm states and the metrics the agent has sent (wait ~10 minutes)
 ```
 
-Everything the agent sends is a custom metric: two of them stay inside the 10 free custom metrics of CloudWatch (check the current free allowances on the AWS pricing page). The install script prints the server's memory before and after, so the cost of the agent is measured, not guessed.
+The memory and disk alarms also fire if the agent stops sending data. Everything the agent sends is a custom metric: two of them stay inside the 10 free custom metrics of CloudWatch (check the current free allowances on the AWS pricing page). The install script prints the server's memory before and after, so the cost of the agent is measured, not guessed.
 
 ## Database backups
 
