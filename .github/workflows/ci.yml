@@ -45,7 +45,7 @@ jobs:
         run: ruff check .
 
       - name: Lint shell scripts
-        run: shellcheck app_backup/backup.sh scripts/verify_backup.sh
+        run: shellcheck app_backup/backup.sh scripts/verify_backup.sh scripts/install_cloudwatch_agent.sh
 
       - name: Unit tests
         run: pytest -q tests
