@@ -6,7 +6,7 @@ SSH_KEY ?= $(HOME)/.ssh/zapishi-aws
 SERVER_IP = $(shell terraform -chdir=infra/platform output -raw public_ip)
 INGRESS_NGINX = https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.10.1/deploy/static/provider/kind/deploy.yaml
 
-.PHONY: help up down cluster ingress images secret deploy aws-check aws-deploy backup-now backup-verify backup-status monitor-status cw-agent-install monitoring traffic chaos-db chaos-stop argocd smoke smoke-reminder remind mail
+.PHONY: help up down cluster ingress images secret deploy aws-check aws-deploy aws-https backup-now backup-verify backup-status monitor-status cw-agent-install monitoring traffic chaos-db chaos-stop argocd smoke smoke-reminder remind mail
 
 help:
 	@echo "make up          create the kind cluster, ingress, images, secret and deploy the chart"
@@ -14,6 +14,7 @@ help:
 	@echo "make remind      run the reminder job now (instead of waiting for the schedule)"
 	@echo "make mail        open the fake mailbox (Mailpit) at http://localhost:8025"
 	@echo "make aws-deploy  deploy to the AWS server (needs the SSH tunnel and KUBECONFIG, see infra/README.md)"
+	@echo "make aws-https   turn on Let's Encrypt in the server's Traefik (ACME=staging|production)"
 	@echo "make backup-now  AWS: run the database backup now (instead of waiting for 02:17 UTC)"
 	@echo "make backup-verify AWS: download the newest backup and test-restore it on this Mac (needs Docker)"
 	@echo "make monitor-status AWS: the state of all zapishi alarms and the metrics the server agent sends"
@@ -80,6 +81,17 @@ aws-check:
 # Deploys the images published by CI (values-ghcr.yaml) to the AWS server.
 aws-deploy: aws-check secret
 	$(MAKE) --no-print-directory deploy HELM_ARGS="-f k8s/helm/platform/values-ghcr.yaml -f k8s/helm/platform/values-aws.yaml"
+
+# Turns on Let's Encrypt in Traefik. ACME=staging (default) gives an untrusted test certificate;
+# when that works, run `make aws-https ACME=production` for the real one.
+ACME ?= staging
+aws-https: aws-check
+	@case "$(ACME)" in \
+		staging) CA=https://acme-staging-v02.api.letsencrypt.org/directory ;; \
+		production) CA=https://acme-v02.api.letsencrypt.org/directory ;; \
+		*) echo "ACME must be staging or production"; exit 1 ;; esac; \
+	sed "s|__ACME_CA__|$$CA|" k8s/aws/traefik-https.yaml | kubectl apply -f - && \
+	echo "Traefik restarts with the $(ACME) Let's Encrypt server. Watch: kubectl -n kube-system logs deploy/traefik -f"
 
 # Runs the backup job right now (on the AWS server) and shows its log.
 backup-now: aws-check

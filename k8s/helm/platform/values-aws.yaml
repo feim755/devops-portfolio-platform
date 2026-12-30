@@ -6,6 +6,10 @@
 # k3s ships Traefik as its ingress controller (the local kind cluster uses nginx).
 ingress:
   className: traefik
+  tls:
+    enabled: true
+    host: zapishi.devvino.com
+    certResolver: le
 
 networkPolicy:
   # Traefik runs in kube-system on k3s. Without this the policy blocks it (502 Bad Gateway).

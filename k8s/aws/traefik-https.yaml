@@ -1,0 +1,22 @@
+# Turns on Let's Encrypt in the Traefik that k3s ships. Traefik then asks for, stores and
+# renews the certificates by itself: no extra pods, which matters on a server with little memory.
+# Apply with `make aws-https` (needs the SSH tunnel and KUBECONFIG, like `make aws-deploy`).
+#
+# __ACME_CA__ is replaced by the Makefile:
+#   staging    -> Let's Encrypt test server: untrusted certificate, but no rate limits
+#   production -> the real thing (strict limits: first try with staging)
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    persistence:
+      enabled: true
+      size: 128Mi
+    additionalArguments:
+      - "--certificatesresolvers.le.acme.email=feimkiselov85@gmail.com"
+      - "--certificatesresolvers.le.acme.storage=/data/acme.json"
+      - "--certificatesresolvers.le.acme.httpchallenge.entrypoint=web"
+      - "--certificatesresolvers.le.acme.caserver=__ACME_CA__"
