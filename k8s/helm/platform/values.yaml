@@ -99,6 +99,11 @@ database:
 ingress:
   enabled: true
   className: nginx
+  # HTTPS under a domain name with a Let's Encrypt certificate (only used with Traefik).
+  tls:
+    enabled: false
+    host: ""
+    certResolver: le
 
 networkPolicy:
   # Only enforced if the cluster's CNI supports NetworkPolicy.
