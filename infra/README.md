@@ -144,3 +144,5 @@ kubectl -n kube-system scale deploy/traefik --replicas=1   # never two Traefik p
 ```
 
 Why the test server first: Let's Encrypt allows only a few failed attempts per hour for a name; a typo in staging costs nothing. After the switch the certificate file is stored on a small volume (`/data/acme.json`), so a restart of Traefik does not ask again. The plain Ingress (by IP, over HTTP) stays for now, so `make smoke URL=http://<public_ip>` keeps working; a redirect from HTTP to HTTPS is a next step.
+
+What went wrong on the way (worth remembering): the port-80 check (HTTP-01) passed with the test server but failed with the real one, with timeouts and a 404 from some of its check points; switching to TLS-ALPN-01 on port 443 fixed it. Also, the old `acme.json` must be deleted when you switch from the test to the real server (Traefik keeps trusting the test certificate otherwise), and Traefik should never run as two pods during a check: scale it to 0 and back to 1 instead of `rollout restart`.
