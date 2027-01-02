@@ -25,7 +25,7 @@ spec:
       ports:
         - port: 5432
 ---
-# The app services accept traffic only from the ingress controller (its namespace is
+# The app services and the web page accept traffic only from the ingress controller (its namespace is
 # networkPolicy.ingressNamespace: ingress-nginx on kind, kube-system for Traefik on k3s)
 # and from Prometheus (namespace "monitoring").
 apiVersion: networking.k8s.io/v1
@@ -39,7 +39,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: In
-        values: ["auth", "data", "booking"]
+        values: ["auth", "data", "booking", "web"]
       - key: app.kubernetes.io/instance
         operator: In
         values: ["{{ .Release.Name }}"]
@@ -56,4 +56,5 @@ spec:
         - port: 5000
         - port: 5001
         - port: 5002
+        - port: 8080
 {{- end }}

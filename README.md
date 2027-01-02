@@ -164,6 +164,7 @@ The same Helm chart runs on one small AWS server that Terraform creates (`infra/
 - **Deploy:** `make aws-deploy` installs the images that CI published to GHCR (`values-ghcr.yaml` plus `values-aws.yaml`); `make aws-check` first makes sure `kubectl` points at the AWS cluster and not at a local one.
 - **Backups:** see the next section.
 - **Monitoring:** CloudWatch alarms for the server's health, CPU, memory and disk, and for the backups, all e-mailing through one SNS topic (a small CloudWatch agent reports memory and disk).
+- **Web page:** `web/` is a React (Vite) app in Bulgarian and English: sign up and log in, services, customers, appointments (book and cancel). CI builds it into a small nginx image (`platform-web`); it is shown at `/`, while the API stays under `/api/v1/`. To run it on your computer: `docker compose up -d`, then `cd web && npm install && npm run dev` (http://localhost:5173, API calls go to the gateway on port 80).
 - **HTTPS:** the API answers at `https://zapishi.devvino.com` with a Let's Encrypt certificate that Traefik renews by itself (details in `infra/README.md`).
 - **Not done yet:** a redirect from HTTP to HTTPS, central logs for the AWS server, and deploying from CI with OIDC instead of from a laptop.
 
@@ -194,4 +195,5 @@ A CronJob (`k8s/helm/platform/templates/backup.yaml`) dumps PostgreSQL every day
 - [x] Stage 6: daily database backups to S3, restore check, and a Lambda watchdog with an alarm
 - [x] Stage 7: monitoring of the AWS server with CloudWatch alarms (health, CPU, memory, disk)
 - [x] Stage 8: HTTPS with a domain (Let's Encrypt through Traefik, TLS-ALPN-01)
-- [ ] Next: a first web page (front end), HTTP-to-HTTPS redirect, central logs on AWS, OIDC from CI
+- [x] Stage 9: a first web page for companies (React), in two languages
+- [ ] Next: a public booking page for customers, HTTP-to-HTTPS redirect, central logs on AWS, OIDC from CI

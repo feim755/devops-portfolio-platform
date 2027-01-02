@@ -33,6 +33,17 @@ booking:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { cpu: 250m, memory: 128Mi }
 
+# The web page (React, served by nginx) at "/". The API stays under /api/v1/.
+web:
+  enabled: true
+  image:
+    repository: platform-web
+    tag: dev
+  replicas: 1
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { cpu: 100m, memory: 64Mi }
+
 reminder:
   image:
     repository: platform-reminder

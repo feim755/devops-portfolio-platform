@@ -41,7 +41,8 @@ images:
 	docker build -t platform-booking:dev ./app_booking
 	docker build -t platform-reminder:dev ./app_reminder
 	docker build -t platform-backup:dev ./app_backup
-	kind load docker-image platform-auth:dev platform-data:dev platform-booking:dev platform-reminder:dev platform-backup:dev --name $(CLUSTER)
+	docker build -t platform-web:dev ./web
+	kind load docker-image platform-auth:dev platform-data:dev platform-booking:dev platform-reminder:dev platform-backup:dev platform-web:dev --name $(CLUSTER)
 
 # Creates the database, token-signing and database-role Secrets once, with random values.
 # Never stored in git. Run it before deploying a version that needs a new Secret.

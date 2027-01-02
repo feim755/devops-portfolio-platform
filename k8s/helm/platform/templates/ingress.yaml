@@ -20,6 +20,16 @@
       name: {{ .Release.Name }}-booking
       port:
         name: http
+{{- if .Values.web.enabled }}
+# Last and shortest: every path above is longer, so it wins for API calls.
+- path: /
+  pathType: Prefix
+  backend:
+    service:
+      name: {{ .Release.Name }}-web
+      port:
+        name: http
+{{- end }}
 {{- end }}
 {{- if .Values.ingress.enabled }}
 apiVersion: networking.k8s.io/v1
