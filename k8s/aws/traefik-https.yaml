@@ -2,6 +2,10 @@
 # renews the certificates by itself: no extra pods, which matters on a server with little memory.
 # Apply with `make aws-https` (needs the SSH tunnel and KUBECONFIG, like `make aws-deploy`).
 #
+# Let's Encrypt checks the name over port 443 (TLS-ALPN-01), answered inside Traefik itself.
+# The first try with the port-80 check (HTTP-01) failed with the real server: its checks come
+# from several places, and some of them timed out or got a 404.
+#
 # __ACME_CA__ is replaced by the Makefile:
 #   staging    -> Let's Encrypt test server: untrusted certificate, but no rate limits
 #   production -> the real thing (strict limits: first try with staging)
@@ -18,5 +22,5 @@ spec:
     additionalArguments:
       - "--certificatesresolvers.le.acme.email=feimkiselov85@gmail.com"
       - "--certificatesresolvers.le.acme.storage=/data/acme.json"
-      - "--certificatesresolvers.le.acme.httpchallenge.entrypoint=web"
+      - "--certificatesresolvers.le.acme.tlschallenge=true"
       - "--certificatesresolvers.le.acme.caserver=__ACME_CA__"

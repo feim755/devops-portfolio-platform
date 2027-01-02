@@ -131,7 +131,7 @@ make smoke URL=http://<public_ip>
 
 ### HTTPS with a domain
 
-The site has its own name, `zapishi.devvino.com`: in the DNS of the domain (Namecheap) an `A` record `zapishi` points to the server's Elastic IP. The certificate comes from Let's Encrypt, and Traefik (already in k3s) asks for and renews it by itself, so no extra pod uses the server's scarce memory. Let's Encrypt proves the name is ours by calling `http://zapishi.devvino.com/.well-known/...` on port 80, which is why ports 80 and 443 are open in the security group.
+The site has its own name, `zapishi.devvino.com`: in the DNS of the domain (Namecheap) an `A` record `zapishi` points to the server's Elastic IP. The certificate comes from Let's Encrypt, and Traefik (already in k3s) asks for and renews it by itself, so no extra pod uses the server's scarce memory. Let's Encrypt proves the name is ours by connecting to port 443 with a special TLS request (TLS-ALPN-01), which Traefik answers itself, so port 443 must be open in the security group. The first attempt used the port-80 check (HTTP-01); the test server accepted it but the real one failed with timeouts and a 404 from some of its check points.
 
 ```bash
 dig +short zapishi.devvino.com       # must print the server's IP before you continue
@@ -139,6 +139,8 @@ make aws-https                       # Traefik gets the Let's Encrypt TEST serve
 make aws-deploy                      # creates the second Ingress "platform-tls" for the domain
 curl -kI https://zapishi.devvino.com/api/v1/data/metrics   # -k: the test certificate is not trusted
 make aws-https ACME=production       # when the test worked: the real certificate
+kubectl -n kube-system scale deploy/traefik --replicas=0   # then 1 again, one after the other:
+kubectl -n kube-system scale deploy/traefik --replicas=1   # never two Traefik pods at once during the check
 ```
 
 Why the test server first: Let's Encrypt allows only a few failed attempts per hour for a name; a typo in staging costs nothing. After the switch the certificate file is stored on a small volume (`/data/acme.json`), so a restart of Traefik does not ask again. The plain Ingress (by IP, over HTTP) stays for now, so `make smoke URL=http://<public_ip>` keeps working; a redirect from HTTP to HTTPS is a next step.
