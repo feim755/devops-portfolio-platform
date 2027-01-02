@@ -127,6 +127,8 @@ make aws-deploy                              # refuses to run unless kubectl poi
 make smoke URL=http://<public_ip>
 ```
 
+**A new image needs two steps.** After you merge a change in `web/` or in a service, GitHub builds the image and a bot commits the new tag to `k8s/helm/platform/values-ghcr.yaml` a few minutes later. Run `git pull` and only then `make aws-deploy`; before the bot's commit the server would look for an image that does not exist yet.
+
 `values-aws.yaml` switches the ingress class to Traefik (bundled with k3s) and runs one copy of each service.
 
 ### HTTPS with a domain
