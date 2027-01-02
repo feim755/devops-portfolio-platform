@@ -19,3 +19,7 @@ infra/platform/backup_watchdog.zip
 
 # Python wheels downloaded by hand are never part of the repo
 *.whl
+
+# Front end
+web/node_modules/
+web/dist/

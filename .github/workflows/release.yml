@@ -12,6 +12,7 @@ on:
       - "app_booking/**"
       - "app_reminder/**"
       - "app_backup/**"
+      - "web/**"
       - ".github/workflows/release.yml"
   pull_request:
     branches: [main]
@@ -21,6 +22,7 @@ on:
       - "app_booking/**"
       - "app_reminder/**"
       - "app_backup/**"
+      - "web/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
@@ -41,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [auth, data, booking, reminder, backup]
+        service: [auth, data, booking, reminder, backup, web]
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/platform-${{ matrix.service }}
     steps:
@@ -55,7 +57,7 @@ jobs:
       - name: Build image (kept locally for scanning)
         uses: docker/build-push-action@v6
         with:
-          context: ./app_${{ matrix.service }}
+          context: ${{ matrix.service == 'web' && './web' || format('./app_{0}', matrix.service) }}
           load: true
           tags: ${{ env.IMAGE }}:scan
           cache-from: type=gha,scope=${{ matrix.service }}
@@ -97,7 +99,7 @@ jobs:
       - name: Build multi-arch image (push only from main)
         uses: docker/build-push-action@v6
         with:
-          context: ./app_${{ matrix.service }}
+          context: ${{ matrix.service == 'web' && './web' || format('./app_{0}', matrix.service) }}
           platforms: linux/amd64,linux/arm64
           push: ${{ github.ref == 'refs/heads/main' }}
           provenance: false
@@ -140,6 +142,10 @@ jobs:
           backup:
             image:
               repository: ghcr.io/${OWNER}/platform-backup
+              tag: sha-${GITHUB_SHA}
+          web:
+            image:
+              repository: ghcr.io/${OWNER}/platform-web
               tag: sha-${GITHUB_SHA}
           EOF
           cat k8s/helm/platform/values-ghcr.yaml
