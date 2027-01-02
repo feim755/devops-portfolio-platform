@@ -8,14 +8,15 @@ RUN npm ci
 COPY . .
 RUN npm test && npm run build
 
-# Stage 2: nginx that runs as a normal user (uid 101) on port 8080.
-FROM nginxinc/nginx-unprivileged:1.28-alpine
-# The base image is rebuilt rarely, so it can lag behind security fixes (Trivy found fixable
-# CRITICAL ones in nginx, openssl and brotli). Install the current patched packages, then
-# go back to the unprivileged user.
-USER root
-RUN apk upgrade --no-cache
-USER 101
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Stage 2: nginx from Alpine's own, current package. (The ready-made nginx images lag behind
+# security fixes: Trivy found fixable CRITICAL ones in them.) It runs as user 10001 on port 8080.
+FROM alpine:3
+RUN apk upgrade --no-cache \
+    && apk add --no-cache nginx \
+    && adduser -D -H -u 10001 web
+COPY nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+USER 10001
 EXPOSE 8080
+# -e: the error log goes to the screen from the very start (the default path is not writable).
+CMD ["nginx", "-e", "/dev/stderr", "-g", "daemon off;"]
